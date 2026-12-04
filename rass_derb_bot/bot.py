@@ -27,11 +27,13 @@ class RassDerbBot(commands.Bot):
         "rass_derb_bot.cogs.form_admin",
         "rass_derb_bot.cogs.form_editor",
         "rass_derb_bot.cogs.help",
+        "rass_derb_bot.cogs.podcast",
     )
 
     def __init__(self, settings: Settings) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
+        intents.members = True
 
         super().__init__(command_prefix=commands.when_mentioned_or("!"), intents=intents)
         self.settings = settings
