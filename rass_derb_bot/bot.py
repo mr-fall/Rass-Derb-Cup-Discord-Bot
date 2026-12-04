@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,16 @@ class RassDerbBot(commands.Bot):
     def __init__(self, settings: Settings) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
-        intents.members = True
+        intents.members = os.getenv("ENABLE_MEMBERS_INTENT", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        intents.presences = os.getenv("ENABLE_PRESENCE_INTENT", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
         super().__init__(command_prefix=commands.when_mentioned_or("!"), intents=intents)
         self.settings = settings

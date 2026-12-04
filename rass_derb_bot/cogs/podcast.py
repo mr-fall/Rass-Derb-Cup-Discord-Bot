@@ -227,7 +227,7 @@ class PodcastCog(commands.Cog):
 
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        if mention != "User" and not guild.chunked:
+        if mention != "User" and self.bot.intents.members and not guild.chunked:
             try:
                 await guild.chunk(cache=True)
             except Exception as exc:
@@ -235,10 +235,18 @@ class PodcastCog(commands.Cog):
 
         targets = self._resolve_targets(guild, mention, role, user)
         if not targets:
-            await interaction.followup.send(
-                "❌ No eligible recipients found (make sure **Server Members Intent** is enabled in the Discord Developer Portal).",
-                ephemeral=True,
-            )
+            if mention != "User" and not self.bot.intents.members:
+                await interaction.followup.send(
+                    "❌ Bulk `/podcast` (`Role` / `Everyone` / `Here`) requires **Server Members Intent** "
+                    "to be approved in Discord Developer Portal and `ENABLE_MEMBERS_INTENT=true` set in Environment.\n"
+                    "*(You can still test `/podcast` with `mention: User` right now!)*",
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(
+                    "❌ No eligible recipients found.",
+                    ephemeral=True,
+                )
             return
 
         yes_str = yes_emoji.strip() if yes_emoji else DEFAULT_YES_EMOJI
