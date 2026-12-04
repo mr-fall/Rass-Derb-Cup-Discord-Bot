@@ -9,7 +9,7 @@ from discord.ext import commands
 DEFAULT_HELP_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417416254722139/image.png?ex=6afef416&is=6afda296&hm=7eb08b1e535da10bc9fab2e3219d576fe0d8564970a7d13e12f8eba337a6b987&animated=true"
 
 CATEGORY_COMMANDS = {
-    "forms": ["embed", "podcast", "podcast-stop", "form-section", "form-question", "setup-form", "button-form", "edit-form"],
+    "forms": ["embed", "podcast", "podcast-stop", "reminder", "form-section", "form-question", "setup-form", "button-form", "edit-form"],
     "information": ["help", "ping"],
     "settings": ["setup-form", "edit-form"],
 }

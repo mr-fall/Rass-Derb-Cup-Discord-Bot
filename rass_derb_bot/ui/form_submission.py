@@ -23,6 +23,8 @@ class FormSubmissionModal(discord.ui.Modal):
         bot: RassDerbBot,
         section: dict[str, Any],
         questions: list[dict[str, Any]],
+        *,
+        allow_dm: bool = False,
     ) -> None:
         super().__init__(
             title=str(section["title"])[:45],
@@ -32,6 +34,7 @@ class FormSubmissionModal(discord.ui.Modal):
         self.bot = bot
         self.section = section
         self.questions = questions[:5]
+        self.allow_dm = allow_dm
         self.answer_inputs: list[tuple[dict[str, Any], discord.ui.TextInput]] = []
 
         for question in self.questions:
@@ -51,7 +54,9 @@ class FormSubmissionModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         guild = interaction.guild
-        if guild is None or guild.id != self.section["guild_id"]:
+        if guild is None and self.allow_dm:
+            guild = self.bot.get_guild(int(self.section["guild_id"]))
+        if guild is None or guild.id != int(self.section["guild_id"]):
             await interaction.response.send_message(
                 "This form can only be submitted in its original server.",
                 ephemeral=True,

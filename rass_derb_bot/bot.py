@@ -29,6 +29,7 @@ class RassDerbBot(commands.Bot):
         "rass_derb_bot.cogs.form_editor",
         "rass_derb_bot.cogs.help",
         "rass_derb_bot.cogs.podcast",
+        "rass_derb_bot.cogs.reminder",
     )
 
     def __init__(self, settings: Settings) -> None:
