@@ -411,7 +411,35 @@ class ReminderCog(commands.Cog):
             )
             return
 
-        asyncio.create_task(self._send_role_dms(members, embed, view))
+        tracker_msg: discord.Message | None = None
+        if isinstance(interaction.channel, discord.TextChannel):
+            tracker_embed = discord.Embed(
+                title="📣 Reminder DM — Live Delivery Tracker",
+                description=(
+                    f"**Target:** {role.mention}\n"
+                    f"**Requested by:** {interaction.user.mention}\n"
+                    "**Status:** ⏳ Sending..."
+                ),
+                color=BRAND_COLOR,
+            )
+            tracker_embed.add_field(
+                name="📬 Delivery Progress",
+                value=f"• **Sent:** `0 / {len(members)}`\n• **Failed / Closed DMs:** `0`",
+                inline=False,
+            )
+            tracker_embed.set_footer(text="Rass Derb Cup • Reminder DM Tracker")
+            tracker_msg = await interaction.channel.send(embed=tracker_embed)
+
+        asyncio.create_task(
+            self._send_role_dms(
+                members=members,
+                embed=embed,
+                view=view,
+                role_mention=role.mention,
+                requester_mention=interaction.user.mention,
+                tracker_msg=tracker_msg,
+            )
+        )
         await interaction.followup.send(
             f"📣 Started sending interactive reminder DM to **{len(members)}** member(s) in {role.mention}!",
             ephemeral=True,
@@ -419,17 +447,69 @@ class ReminderCog(commands.Cog):
 
     async def _send_role_dms(
         self,
+        *,
         members: list[discord.Member],
         embed: discord.Embed,
         view: TournamentReminderView,
+        role_mention: str,
+        requester_mention: str,
+        tracker_msg: discord.Message | None,
     ) -> None:
+        sent = 0
+        failed = 0
+        total = len(members)
         for index, member in enumerate(members):
             try:
                 await member.send(embed=embed, view=view)
+                sent += 1
             except (discord.Forbidden, discord.HTTPException):
-                pass
-            if index + 1 < len(members):
+                failed += 1
+
+            if tracker_msg is not None and (index + 1) % 5 == 0 and index + 1 < total:
+                await self._update_tracker(
+                    tracker_msg, role_mention, requester_mention, total, sent, failed, done=False
+                )
+
+            if index + 1 < total:
                 await asyncio.sleep(1.2)
+
+        if tracker_msg is not None:
+            await self._update_tracker(
+                tracker_msg, role_mention, requester_mention, total, sent, failed, done=True
+            )
+
+    async def _update_tracker(
+        self,
+        tracker_msg: discord.Message,
+        role_mention: str,
+        requester_mention: str,
+        total: int,
+        sent: int,
+        failed: int,
+        *,
+        done: bool,
+    ) -> None:
+        status_text = "✅ Completed" if done else "⏳ Sending..."
+        color = discord.Color.green() if done else BRAND_COLOR
+        progress_embed = discord.Embed(
+            title="📣 Reminder DM — Live Delivery Tracker",
+            description=(
+                f"**Target:** {role_mention}\n"
+                f"**Requested by:** {requester_mention}\n"
+                f"**Status:** {status_text}"
+            ),
+            color=color,
+        )
+        progress_embed.add_field(
+            name="📬 Delivery Progress",
+            value=f"• **Sent:** `{sent} / {total}`\n• **Failed / Closed DMs:** `{failed}`",
+            inline=False,
+        )
+        progress_embed.set_footer(text="Rass Derb Cup • Reminder DM Tracker")
+        try:
+            await tracker_msg.edit(embed=progress_embed)
+        except discord.HTTPException:
+            pass
 
 
 async def setup(bot: RassDerbBot) -> None:
