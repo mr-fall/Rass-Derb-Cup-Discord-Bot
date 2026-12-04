@@ -1,11 +1,14 @@
-"""DM Podcast (Broadcast) command with JSON embeds and server-emoji reactions."""
+"""DM Podcast (Broadcast) command with JSON embeds and live reaction tracking."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
+from pathlib import Path
 from typing import Literal
 
+import aiosqlite
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -19,22 +22,147 @@ logger = logging.getLogger(__name__)
 DEFAULT_YES_EMOJI = "<:Checkmark:1363627300339450011>"
 DEFAULT_NO_EMOJI = "<:Crossmark:1363627408804286605>"
 
+CUSTOM_EMOJI_RE = re.compile(r"^<a?:([a-zA-Z0-9_]+):(\d+)>$")
+
+
+def emoji_matches(raw_emoji: discord.PartialEmoji, configured: str) -> bool:
+    """Match a gateway PartialEmoji against either a custom '<:name:id>' or Unicode emoji."""
+    configured = configured.strip()
+    match = CUSTOM_EMOJI_RE.match(configured)
+    if match:
+        emoji_id = int(match.group(2))
+        return raw_emoji.id == emoji_id
+    return str(raw_emoji) == configured
+
+
+def build_tracker_embed(
+    *,
+    mention_label: str,
+    requester_mention: str,
+    status: str,
+    total_targets: int,
+    sent_count: int,
+    failed_count: int,
+    add_reactions: bool,
+    yes_emoji: str,
+    no_emoji: str,
+    yes_count: int,
+    no_count: int,
+) -> discord.Embed:
+    """Build the live tracker embed posted in the command channel."""
+    color = (
+        discord.Color.green()
+        if status == "Completed"
+        else discord.Color.orange()
+        if status == "Cancelled"
+        else discord.Color.from_rgb(0, 174, 255)
+    )
+    status_badge = (
+        "✅ Completed"
+        if status == "Completed"
+        else "🛑 Cancelled"
+        if status == "Cancelled"
+        else "⏳ Sending..."
+    )
+
+    embed = discord.Embed(
+        title="📣 Podcast DM — Live Tracker",
+        description=(
+            f"**Target:** {mention_label}\n"
+            f"**Requested by:** {requester_mention}\n"
+            f"**Status:** {status_badge}"
+        ),
+        color=color,
+    )
+    embed.add_field(
+        name="📬 Delivery Progress",
+        value=(
+            f"• **Sent:** `{sent_count} / {total_targets}`\n"
+            f"• **Failed / Closed DMs:** `{failed_count}`"
+        ),
+        inline=True,
+    )
+
+    if add_reactions:
+        pending = max(0, sent_count - (yes_count + no_count))
+        embed.add_field(
+            name="📊 Live Reactions",
+            value=(
+                f"• {yes_emoji} **Yes:** `{yes_count}`\n"
+                f"• {no_emoji} **No:** `{no_count}`\n"
+                f"• ⏳ **Pending:** `{pending}`"
+            ),
+            inline=True,
+        )
+
+    embed.set_footer(text="Rass Derb Cup • Live DM Podcast Tracker")
+    return embed
+
 
 class PodcastCog(commands.Cog):
-    """Send DM broadcasts (Podcasts) to everyone, online members, a role, or a user."""
+    """Send DM broadcasts (Podcasts) and track DM reactions live in the channel."""
 
-    def __init__(self, bot: commands.Bot) -> None:
+    def __init__(self, bot: commands.Bot, db_path: str | Path = "rass_derb.db") -> None:
         self.bot = bot
+        self.db_path = Path(db_path)
+        self.db: aiosqlite.Connection | None = None
         self._active_tasks: dict[int, asyncio.Task[None]] = {}
+        self._edit_locks: dict[int, asyncio.Lock] = {}
+
+    async def cog_load(self) -> None:
+        self.db = await aiosqlite.connect(self.db_path)
+        self.db.row_factory = aiosqlite.Row
+        await self.db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS podcast_campaigns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                channel_id INTEGER NOT NULL,
+                tracker_message_id INTEGER NOT NULL,
+                requester_id INTEGER NOT NULL,
+                mention_label TEXT NOT NULL,
+                add_reactions INTEGER NOT NULL DEFAULT 1,
+                yes_emoji TEXT NOT NULL,
+                no_emoji TEXT NOT NULL,
+                total_targets INTEGER NOT NULL DEFAULT 0,
+                sent_count INTEGER NOT NULL DEFAULT 0,
+                failed_count INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'Sending',
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS podcast_dm_messages (
+                message_id INTEGER PRIMARY KEY,
+                campaign_id INTEGER NOT NULL REFERENCES podcast_campaigns(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS podcast_reactions (
+                campaign_id INTEGER NOT NULL REFERENCES podcast_campaigns(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL,
+                choice TEXT NOT NULL,
+                PRIMARY KEY (campaign_id, user_id, choice)
+            );
+            """
+        )
+        await self.db.commit()
+
+    async def cog_unload(self) -> None:
+        for task in self._active_tasks.values():
+            if not task.done():
+                task.cancel()
+        if self.db is not None:
+            await self.db.close()
+            self.db = None
 
     @app_commands.command(
         name="podcast",
-        description="Send a DM broadcast (JSON message/embed) to Everyone, Here, a Role, or a User.",
+        description="Send a DM broadcast (JSON message/embed) with live reaction tracking.",
     )
     @app_commands.describe(
         mention="Who should receive the DM: Everyone, Here (Online), Role, or User.",
         payload="JSON with content, embeds, or top-level embed fields (same format as /embed).",
-        reactions="True = add server Checkmark/Crossmark reactions in DM; False = no reactions.",
+        reactions="True = add server Checkmark/Crossmark reactions & track live; False = no reactions.",
         role="Target role (required when mention is Role).",
         user="Target member (required when mention is User).",
         yes_emoji="Optional custom server emoji for Yes/True (defaults to server Checkmark).",
@@ -99,7 +227,6 @@ class PodcastCog(commands.Cog):
 
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        # Ensure member cache is populated when Members intent is enabled
         if mention != "User" and not guild.chunked:
             try:
                 await guild.chunk(cache=True)
@@ -114,48 +241,68 @@ class PodcastCog(commands.Cog):
             )
             return
 
-        emoji_pair = (
-            (yes_emoji.strip() if yes_emoji else DEFAULT_YES_EMOJI),
-            (no_emoji.strip() if no_emoji else DEFAULT_NO_EMOJI),
+        yes_str = yes_emoji.strip() if yes_emoji else DEFAULT_YES_EMOJI
+        no_str = no_emoji.strip() if no_emoji else DEFAULT_NO_EMOJI
+        mention_label = (
+            role.mention
+            if mention == "Role" and role is not None
+            else user.mention
+            if mention == "User" and user is not None
+            else f"`{mention}`"
         )
 
-        # Single user or small batch can run immediately; large batches run in background
-        if len(targets) == 1:
-            sent, failed = await self._deliver_batch(
-                targets, message_content, embeds, reactions, emoji_pair
-            )
+        channel = interaction.channel
+        if not isinstance(channel, discord.TextChannel):
             await interaction.followup.send(
-                f"✅ Podcast DM finished: **{sent}** sent, **{failed}** failed (DMs closed).",
+                "❌ Run `/podcast` inside a text channel so I can post the live tracker.",
                 ephemeral=True,
             )
             return
 
-        log_channel = (
-            interaction.channel
-            if isinstance(interaction.channel, discord.TextChannel)
-            else None
+        initial_embed = build_tracker_embed(
+            mention_label=mention_label,
+            requester_mention=interaction.user.mention,
+            status="Sending",
+            total_targets=len(targets),
+            sent_count=0,
+            failed_count=0,
+            add_reactions=reactions,
+            yes_emoji=yes_str,
+            no_emoji=no_str,
+            yes_count=0,
+            no_count=0,
         )
+        tracker_msg = await channel.send(embed=initial_embed)
+
+        campaign_id = await self._create_campaign(
+            guild_id=guild.id,
+            channel_id=channel.id,
+            tracker_message_id=tracker_msg.id,
+            requester_id=interaction.user.id,
+            mention_label=mention_label,
+            add_reactions=reactions,
+            yes_emoji=yes_str,
+            no_emoji=no_str,
+            total_targets=len(targets),
+        )
+
         task = asyncio.create_task(
             self._run_broadcast_job(
+                campaign_id=campaign_id,
                 guild=guild,
-                requester=interaction.user,
                 targets=targets,
                 content=message_content,
                 embeds=embeds,
                 add_reactions=reactions,
-                emoji_pair=emoji_pair,
-                log_channel=log_channel,
+                yes_emoji=yes_str,
+                no_emoji=no_str,
             )
         )
         self._active_tasks[guild.id] = task
 
         await interaction.followup.send(
-            f"📣 **Podcast DM Started!**\n"
-            f"• **Target:** `{mention}` ({len(targets)} member(s))\n"
-            f"• **Reactions:** `{'Vrai (Enabled)' if reactions else 'Faux (Disabled)'}` "
-            f"({emoji_pair[0]} / {emoji_pair[1]})\n"
-            f"• Sending safely in the background (~1.2s delay per DM to respect Discord rate limits). "
-            f"Use `/podcast-stop` to cancel.",
+            f"📣 **Podcast DM Started!** Tracking live in {tracker_msg.jump_url} "
+            f"(`{len(targets)}` member(s), reactions `{'Vrai' if reactions else 'Faux'}`).",
             ephemeral=True,
         )
 
@@ -191,6 +338,67 @@ class PodcastCog(commands.Cog):
             ephemeral=True,
         )
 
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        await self._handle_reaction_event(payload, added=True)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
+        await self._handle_reaction_event(payload, added=False)
+
+    async def _handle_reaction_event(
+        self, payload: discord.RawReactionActionEvent, *, added: bool
+    ) -> None:
+        if self.db is None or self.bot.user is None:
+            return
+        if payload.user_id == self.bot.user.id:
+            return
+        if payload.guild_id is not None:
+            return  # Only track DM reactions
+
+        async with self.db.execute(
+            """
+            SELECT c.id, c.add_reactions, c.yes_emoji, c.no_emoji
+            FROM podcast_dm_messages m
+            JOIN podcast_campaigns c ON c.id = m.campaign_id
+            WHERE m.message_id = ?
+            """,
+            (payload.message_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+
+        if row is None or not row["add_reactions"]:
+            return
+
+        choice: str | None = None
+        if emoji_matches(payload.emoji, row["yes_emoji"]):
+            choice = "yes"
+        elif emoji_matches(payload.emoji, row["no_emoji"]):
+            choice = "no"
+
+        if choice is None:
+            return
+
+        campaign_id = int(row["id"])
+        if added:
+            await self.db.execute(
+                """
+                INSERT OR IGNORE INTO podcast_reactions (campaign_id, user_id, choice)
+                VALUES (?, ?, ?)
+                """,
+                (campaign_id, payload.user_id, choice),
+            )
+        else:
+            await self.db.execute(
+                """
+                DELETE FROM podcast_reactions
+                WHERE campaign_id = ? AND user_id = ? AND choice = ?
+                """,
+                (campaign_id, payload.user_id, choice),
+            )
+        await self.db.commit()
+        await self._refresh_tracker_message(campaign_id)
+
     def _resolve_targets(
         self,
         guild: discord.Guild,
@@ -208,74 +416,157 @@ class PodcastCog(commands.Cog):
                 for m in guild.members
                 if not m.bot and m.status != discord.Status.offline
             ]
-        # Everyone
         return [m for m in guild.members if not m.bot]
 
-    async def _deliver_batch(
+    async def _create_campaign(
         self,
-        targets: list[discord.Member],
-        content: str | None,
-        embeds: list[discord.Embed],
+        *,
+        guild_id: int,
+        channel_id: int,
+        tracker_message_id: int,
+        requester_id: int,
+        mention_label: str,
         add_reactions: bool,
-        emoji_pair: tuple[str, str],
-    ) -> tuple[int, int]:
-        sent = 0
-        failed = 0
-        for index, member in enumerate(targets):
-            try:
-                dm_msg = await member.send(content=content, embeds=embeds)
-                if add_reactions:
-                    for emoji in emoji_pair:
-                        try:
-                            await dm_msg.add_reaction(emoji)
-                        except discord.HTTPException as exc:
-                            logger.debug("Could not add reaction %s in DM: %s", emoji, exc)
-                sent += 1
-            except (discord.Forbidden, discord.HTTPException):
-                failed += 1
-            if index + 1 < len(targets):
-                await asyncio.sleep(1.2)
-        return sent, failed
+        yes_emoji: str,
+        no_emoji: str,
+        total_targets: int,
+    ) -> int:
+        assert self.db is not None
+        cursor = await self.db.execute(
+            """
+            INSERT INTO podcast_campaigns (
+                guild_id, channel_id, tracker_message_id, requester_id,
+                mention_label, add_reactions, yes_emoji, no_emoji, total_targets
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                guild_id,
+                channel_id,
+                tracker_message_id,
+                requester_id,
+                mention_label,
+                1 if add_reactions else 0,
+                yes_emoji,
+                no_emoji,
+                total_targets,
+            ),
+        )
+        await self.db.commit()
+        assert cursor.lastrowid is not None
+        return int(cursor.lastrowid)
 
     async def _run_broadcast_job(
         self,
         *,
+        campaign_id: int,
         guild: discord.Guild,
-        requester: discord.Member,
         targets: list[discord.Member],
         content: str | None,
         embeds: list[discord.Embed],
         add_reactions: bool,
-        emoji_pair: tuple[str, str],
-        log_channel: discord.TextChannel | None,
+        yes_emoji: str,
+        no_emoji: str,
     ) -> None:
         sent = 0
         failed = 0
-        cancelled = False
+        status = "Completed"
         try:
-            sent, failed = await self._deliver_batch(
-                targets, content, embeds, add_reactions, emoji_pair
-            )
+            for index, member in enumerate(targets):
+                try:
+                    dm_msg = await member.send(content=content, embeds=embeds)
+                    if self.db is not None:
+                        await self.db.execute(
+                            """
+                            INSERT OR REPLACE INTO podcast_dm_messages (message_id, campaign_id, user_id)
+                            VALUES (?, ?, ?)
+                            """,
+                            (dm_msg.id, campaign_id, member.id),
+                        )
+                    if add_reactions:
+                        for emoji in (yes_emoji, no_emoji):
+                            try:
+                                await dm_msg.add_reaction(emoji)
+                            except discord.HTTPException as exc:
+                                logger.debug("Could not add reaction %s in DM: %s", emoji, exc)
+                    sent += 1
+                except (discord.Forbidden, discord.HTTPException):
+                    failed += 1
+
+                if self.db is not None:
+                    await self.db.execute(
+                        "UPDATE podcast_campaigns SET sent_count = ?, failed_count = ? WHERE id = ?",
+                        (sent, failed, campaign_id),
+                    )
+                    await self.db.commit()
+
+                # Refresh tracker every 5 DMs during bulk send
+                if (index + 1) % 5 == 0 and index + 1 < len(targets):
+                    await self._refresh_tracker_message(campaign_id)
+
+                if index + 1 < len(targets):
+                    await asyncio.sleep(1.2)
         except asyncio.CancelledError:
-            cancelled = True
+            status = "Cancelled"
         finally:
             self._active_tasks.pop(guild.id, None)
-            if log_channel is not None:
-                status = "🛑 Cancelled" if cancelled else "✅ Completed"
-                summary = discord.Embed(
-                    title=f"📣 Podcast DM {status}",
-                    description=(
-                        f"**Requested by:** {requester.mention}\n"
-                        f"**Delivered:** `{sent}`\n"
-                        f"**Failed / DMs Closed:** `{failed}`\n"
-                        f"**Total Targeted:** `{len(targets)}`"
-                    ),
-                    color=discord.Color.orange() if cancelled else discord.Color.green(),
+            if self.db is not None:
+                await self.db.execute(
+                    "UPDATE podcast_campaigns SET sent_count = ?, failed_count = ?, status = ? WHERE id = ?",
+                    (sent, failed, status, campaign_id),
                 )
+                await self.db.commit()
+            await self._refresh_tracker_message(campaign_id)
+
+    async def _refresh_tracker_message(self, campaign_id: int) -> None:
+        if self.db is None:
+            return
+        lock = self._edit_locks.setdefault(campaign_id, asyncio.Lock())
+        async with lock:
+            async with self.db.execute(
+                "SELECT * FROM podcast_campaigns WHERE id = ?", (campaign_id,)
+            ) as cursor:
+                camp = await cursor.fetchone()
+            if camp is None:
+                return
+
+            async with self.db.execute(
+                """
+                SELECT choice, COUNT(DISTINCT user_id) AS cnt
+                FROM podcast_reactions
+                WHERE campaign_id = ?
+                GROUP BY choice
+                """,
+                (campaign_id,),
+            ) as cursor:
+                counts = {r["choice"]: int(r["cnt"]) for r in await cursor.fetchall()}
+
+            channel = self.bot.get_channel(int(camp["channel_id"]))
+            if channel is None:
                 try:
-                    await log_channel.send(embed=summary)
+                    channel = await self.bot.fetch_channel(int(camp["channel_id"]))
                 except discord.HTTPException:
-                    pass
+                    channel = None
+            if channel is None or not hasattr(channel, "fetch_message"):
+                return
+
+            embed = build_tracker_embed(
+                mention_label=camp["mention_label"],
+                requester_mention=f"<@{camp['requester_id']}>",
+                status=camp["status"],
+                total_targets=int(camp["total_targets"]),
+                sent_count=int(camp["sent_count"]),
+                failed_count=int(camp["failed_count"]),
+                add_reactions=bool(camp["add_reactions"]),
+                yes_emoji=camp["yes_emoji"],
+                no_emoji=camp["no_emoji"],
+                yes_count=counts.get("yes", 0),
+                no_count=counts.get("no", 0),
+            )
+            try:
+                msg = await channel.fetch_message(int(camp["tracker_message_id"]))
+                await msg.edit(embed=embed)
+            except discord.HTTPException:
+                pass
 
 
 async def setup(bot: commands.Bot) -> None:
