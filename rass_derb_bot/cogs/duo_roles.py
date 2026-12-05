@@ -252,11 +252,19 @@ class DuoRolesCog(commands.Cog):
             CREATE TABLE IF NOT EXISTS rdc_duo_list_messages (
                 message_id INTEGER PRIMARY KEY,
                 guild_id INTEGER NOT NULL,
-                channel_id INTEGER NOT NULL
+                channel_id INTEGER NOT NULL,
+                page_index INTEGER NOT NULL DEFAULT 0
             );
             """
         )
         await self.db.commit()
+        try:
+            await self.db.execute(
+                "ALTER TABLE rdc_duo_list_messages ADD COLUMN page_index INTEGER NOT NULL DEFAULT 0"
+            )
+            await self.db.commit()
+        except Exception:
+            pass
 
     async def cog_unload(self) -> None:
         if self.db is not None:
@@ -472,27 +480,30 @@ class DuoRolesCog(commands.Cog):
         embeds = build_duo_list_embeds(teams)
 
         assert self.db is not None
-        # Note: if multi-page, track the primary message (Discord allows up to 10 embeds in 1 message!)
-        try:
-            msg = await target.send(embeds=embeds[:10])
-        except discord.Forbidden:
-            await interaction.followup.send(
-                f"❌ Missing permission to post in {target.mention}.",
-                ephemeral=True,
+        first_msg: discord.Message | None = None
+        for page_index, embed in enumerate(embeds):
+            try:
+                msg = await target.send(embed=embed)
+            except discord.Forbidden:
+                await interaction.followup.send(
+                    f"❌ Missing permission to post in {target.mention}.",
+                    ephemeral=True,
+                )
+                return
+            if first_msg is None:
+                first_msg = msg
+            await self.db.execute(
+                """
+                INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
+                VALUES (?, ?, ?, ?)
+                """,
+                (msg.id, interaction.guild.id, target.id, page_index),
             )
-            return
-
-        await self.db.execute(
-            """
-            INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id)
-            VALUES (?, ?, ?)
-            """,
-            (msg.id, interaction.guild.id, target.id),
-        )
         await self.db.commit()
 
+        jump = first_msg.jump_url if first_msg else target.mention
         await interaction.followup.send(
-            f"✅ Posted live `/duo-list` in {target.mention}: {msg.jump_url}\n"
+            f"✅ Posted live `/duo-list` ({len(embeds)} page(s), {len(teams)} teams) in {target.mention}: {jump}\n"
             "*(It will auto-update automatically whenever a Team Leader is verified!)*",
             ephemeral=True,
         )
@@ -703,12 +714,15 @@ class DuoRolesCog(commands.Cog):
         embeds = build_duo_list_embeds(teams)
 
         async with self.db.execute(
-            "SELECT message_id, channel_id FROM rdc_duo_list_messages WHERE guild_id = ?",
+            "SELECT message_id, channel_id, page_index FROM rdc_duo_list_messages WHERE guild_id = ?",
             (guild_id,),
         ) as cursor:
             targets = await cursor.fetchall()
 
         for row in targets:
+            page_idx = int(row["page_index"]) if row["page_index"] is not None else 0
+            if page_idx >= len(embeds):
+                continue
             channel = self.bot.get_channel(int(row["channel_id"]))
             if channel is None:
                 try:
@@ -719,7 +733,7 @@ class DuoRolesCog(commands.Cog):
                 continue
             try:
                 msg = await channel.fetch_message(int(row["message_id"]))
-                await msg.edit(embeds=embeds[:10])
+                await msg.edit(embed=embeds[page_idx])
             except discord.NotFound:
                 await self.db.execute(
                     "DELETE FROM rdc_duo_list_messages WHERE message_id = ?",
