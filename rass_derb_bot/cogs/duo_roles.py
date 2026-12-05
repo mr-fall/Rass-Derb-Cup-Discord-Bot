@@ -118,7 +118,7 @@ def build_duo_list_embeds(teams: list[dict[str, Any]]) -> list[discord.Embed]:
     lines: list[str] = []
     for idx, team in enumerate(teams, start=1):
         leader_id = team.get("leader_user_id")
-        leader_display = f"<@{leader_id}>" if leader_id else "`Aucun`"
+        leader_display = f"<@{leader_id}> (`{leader_id}`)" if leader_id else "`Aucun`"
         status_icon = "<:Checkmark:1363627300339450011>" if leader_id else "<a:Loading:1363940655528935504>"
         lines.append(f"`{idx:02d}.` {status_icon} **{team['team_name']}** — {leader_display}")
 
