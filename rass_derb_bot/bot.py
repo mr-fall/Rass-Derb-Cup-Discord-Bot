@@ -30,6 +30,7 @@ class RassDerbBot(commands.Bot):
         "rass_derb_bot.cogs.help",
         "rass_derb_bot.cogs.podcast",
         "rass_derb_bot.cogs.reminder",
+        "rass_derb_bot.cogs.duo_roles",
     )
 
     def __init__(self, settings: Settings) -> None:

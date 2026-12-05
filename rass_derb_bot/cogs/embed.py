@@ -17,16 +17,12 @@ logger = logging.getLogger(__name__)
 
 
 def is_staff(user: discord.Member) -> bool:
-    """Check if the user is the bot owner or has management permissions."""
+    """Allow only RDC Staff role (1570834520746360852), server Administrators, or Bot Owner."""
     if user.id == 922592319826427955:
         return True
-    perms = user.guild_permissions
-    return (
-        perms.administrator
-        or perms.manage_guild
-        or perms.manage_channels
-        or perms.manage_messages
-    )
+    if user.guild_permissions.administrator:
+        return True
+    return any(role.id == 1570834520746360852 for role in user.roles)
 
 
 class EmbedCog(commands.Cog):
