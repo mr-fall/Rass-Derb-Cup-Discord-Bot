@@ -26,6 +26,10 @@ BRAND_COLOR = 44799  # #00AEFF
 
 TARBOUCH_THUMBNAIL = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315153351844100/tarbouch-CX9vNw5B.png?ex=6b13acd8&is=6b125b58&hm=5a7837b05a078a6c1cea503daf7a928235597886d0d1085f58021d3bf3669139&"
 MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417416254722139/image.png?ex=6b136356&is=6b1211d6&hm=04cbf9e937a7b23eff3fc3dc899380865411eee93e9a274bc40b1641d349ba13&"
+LOGS_BANNER = "https://media.discordapp.net/attachments/1572954164353568959/1578815318892093523/form-banner.png?ex=6b1591d8&is=6b144058&hm=2d39ba30488591981bf0408af90b652eef46cdd8f67adaa528ede15d77cde422&format=webp&quality=lossless"
+
+VIVID_GREEN = 0x00FF00
+VIVID_RED = 0xFF0000
 
 
 def is_rdc_staff(member: discord.Member) -> bool:
@@ -115,7 +119,7 @@ def build_duo_list_embeds(teams: list[dict[str, Any]]) -> list[discord.Embed]:
     for idx, team in enumerate(teams, start=1):
         leader_id = team.get("leader_user_id")
         leader_display = f"<@{leader_id}>" if leader_id else "`Aucun`"
-        status_icon = "<:Checkmark:1363627300339450011>" if leader_id else "⏳"
+        status_icon = "<:Checkmark:1363627300339450011>" if leader_id else "<a:Loading:1363940655528935504>"
         lines.append(f"`{idx:02d}.` {status_icon} **{team['team_name']}** — {leader_display}")
 
     # Chunk lines cleanly under Discord's 4096-char description limit
@@ -204,7 +208,7 @@ class DuoRequestButtonView(discord.ui.View):
     @discord.ui.button(
         label="Request Duo Role (Leader Only)",
         style=discord.ButtonStyle.primary,
-        emoji="🎮",
+        emoji=discord.PartialEmoji(name="PUBGMEsports", id=1363928965940514987),
         custom_id="rdc:duo:request_role",
     )
     async def request_role_btn(
@@ -603,21 +607,15 @@ class DuoRolesCog(commands.Cog):
                 nick_status=nick_status,
             )
 
-        # 5. Ephemeral response to requester
+        # 5. Ephemeral response to requester (short & using server emojis)
         if verified:
             await interaction.followup.send(
-                f"✅ **Verified!**\n"
-                f"• **Team:** `{official_team_name}`\n"
-                f"• **Role:** {role_status}\n"
-                f"• **Nickname:** {nick_status}",
+                f"<:Checkmark:1363627300339450011> **Done!** Khaditi role <@&{role_id}> w tbadl pseudo l **`{official_team_name}`**.",
                 ephemeral=True,
             )
         else:
             await interaction.followup.send(
-                f"❌ **Not Verified**\n"
-                f"• **Reason:** {failure_reason}\n"
-                "Please double-check your **Team Name** and **P1 / P2 PUBG MOBILE IDs** from `pubgm.lgame.gg`, "
-                "or open a support ticket if you need help.",
+                "<a:Loading:1363940655528935504> **Check Soon...** Your request has been sent to staff for verification.",
                 ephemeral=True,
             )
 
@@ -646,35 +644,38 @@ class DuoRolesCog(commands.Cog):
         if not isinstance(channel, discord.TextChannel):
             return
 
+        status_line = (
+            "<:Checkmark:1363627300339450011> Verified"
+            if verified
+            else "<:Crossmark:1363627408804286605> Not Verified"
+        )
         embed = discord.Embed(
-            title=f"{'✅ VERIFIED' if verified else '❌ NOT VERIFIED'} — Duo Role Request",
-            color=discord.Color.green() if verified else discord.Color.red(),
+            color=VIVID_GREEN if verified else VIVID_RED,
             timestamp=datetime.now(timezone.utc),
         )
         embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
         embed.add_field(
-            name="👤 Leader (Requester)",
-            value=f"{member.mention}\n`{member.id}`",
+            name="<:PUBGMEsports:1363928965940514987> Team Name",
+            value=f"**{official_team}**\n-# {status_line}",
             inline=True,
         )
         embed.add_field(
-            name="🛡️ Team Name",
-            value=f"`{official_team}`" + (f"\n*(Submitted: `{submitted_team}`)*" if submitted_team != official_team else ""),
+            name="<:Pubgm_mention:1366459209100558456> Leader",
+            value=f"{member.mention}\n-# `{member.id}`",
+            inline=True,
+        )
+        embed.add_field(name="\u200b", value="\u200b", inline=True)
+        embed.add_field(
+            name="<:Battle_Royale:1366930329687953451> PUBG ID P1",
+            value=f"`{p1}`",
             inline=True,
         )
         embed.add_field(
-            name="🔎 Verification",
-            value="✅ Verified" if verified else f"❌ Not Verified\n*{failure_reason}*",
+            name="<:Battle_Royale:1366930329687953451> PUBG ID P2",
+            value=f"`{p2}`",
             inline=True,
         )
-        embed.add_field(name="🎮 PUBG ID P1", value=f"`{p1}`", inline=True)
-        embed.add_field(name="🎮 PUBG ID P2", value=f"`{p2}`", inline=True)
-        if verified:
-            embed.add_field(
-                name="⚙️ Actions Applied",
-                value=f"• **Role:** {role_status}\n• **Nickname:** {nick_status}",
-                inline=False,
-            )
+        embed.set_image(url=LOGS_BANNER)
         embed.set_footer(text="Rass Derb Cup • RASS DERB Logs")
         try:
             await channel.send(embed=embed)
