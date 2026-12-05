@@ -51,8 +51,8 @@ class DuoHelpersTests(unittest.TestCase):
         embeds = build_duo_list_embeds(teams)
         self.assertEqual(len(embeds), 1)
         desc = embeds[0].description or ""
-        self.assertIn("**B2R Falcons** — <@12345> (`12345`)", desc)
-        self.assertIn("**Atlas Duo** — `Aucun`", desc)
+        self.assertIn("**B2R Falcons** - `12345`", desc)
+        self.assertIn("**Atlas Duo** - `Aucun`", desc)
         self.assertIn("`1 / 2`", desc)
 
 
