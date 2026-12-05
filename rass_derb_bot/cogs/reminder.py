@@ -43,7 +43,7 @@ def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> disc
         title="<:PUBGMEsports:1363928965940514987> FINAL CALL — REGISTRATION CLOSES SOON! 🇲🇦",
         description=(
             "<:Battle_Royale:1366930329687953451> **تذكير مهم لجميع لاعبي المغرب (`@Morocco`)!**\n"
-            "التسجيل في بطولة **PUBG MOBILE FLASH: Rass Derb Cup** غادي يتقفل قريباً جداً!\n\n"
+            "⚠️ **ما بقى والو ويتسد التسجيل!** التسجيل في بطولة **PUBG MOBILE FLASH: Rass Derb Cup** غادي يتقفل قريباً جداً!\n\n"
             f"⏳ **إغلاق التسجيل:** <t:{close_timestamp}:R>\n"
             f"📅 **الموعد الدقيق:** <t:{close_timestamp}:F>\n\n"
             "<:Checkmark:1363627300339450011> **سجّل فريقك (Duo) دابا قبل ما يفوت الأوان:**\n"
