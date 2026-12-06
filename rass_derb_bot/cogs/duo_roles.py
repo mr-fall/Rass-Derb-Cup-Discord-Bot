@@ -751,6 +751,141 @@ class DuoRolesCog(commands.Cog):
             nick_status = "Could not change nick"
         return role_status, nick_status
 
+    @app_commands.command(
+        name="duo-unclaim",
+        description="Unclaim a team: remove the Leader's role & nickname and reset to Aucun.",
+    )
+    @app_commands.describe(
+        team_name="Registered Team Name to unclaim/reset.",
+        remove_role_and_nick="True = remove RDC Participant role and reset nickname (default True).",
+    )
+    async def duo_unclaim(
+        self,
+        interaction: discord.Interaction,
+        team_name: app_commands.Range[str, 1, 100],
+        remove_role_and_nick: bool = True,
+    ) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Use this inside a server.", ephemeral=True)
+            return
+        if not is_rdc_staff(interaction.user):
+            await interaction.response.send_message(
+                "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
+                ephemeral=True,
+            )
+            return
+
+        assert self.db is not None
+        guild = interaction.guild
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        norm_name = normalize_team(team_name)
+        async with self.db.execute(
+            "SELECT * FROM rdc_registered_teams WHERE guild_id = ? AND team_name_norm = ?",
+            (guild.id, norm_name),
+        ) as cursor:
+            team_row = await cursor.fetchone()
+
+        if team_row is None:
+            await interaction.followup.send(
+                f"<:Crossmark:1363627408804286605> Team `{team_name}` not found in the database.",
+                ephemeral=True,
+            )
+            return
+
+        official_team = str(team_row["team_name"])
+        old_leader_id = team_row["leader_user_id"]
+        if old_leader_id is None:
+            await interaction.followup.send(
+                f"ℹ️ Team **{official_team}** is already unclaimed (`Aucun`).",
+                ephemeral=True,
+            )
+            return
+
+        old_leader_int = int(old_leader_id)
+        role_note = "Skipped"
+        nick_note = "Skipped"
+
+        if remove_role_and_nick:
+            async with self.db.execute(
+                "SELECT participant_role_id FROM rdc_settings WHERE guild_id = ?", (guild.id,)
+            ) as cursor:
+                srow = await cursor.fetchone()
+            role_id = int(srow["participant_role_id"]) if srow else RDC_PARTICIPANT_ROLE_ID
+
+            member = guild.get_member(old_leader_int)
+            if member is None:
+                try:
+                    member = await guild.fetch_member(old_leader_int)
+                except discord.HTTPException:
+                    member = None
+
+            if member is not None:
+                role_obj = guild.get_role(role_id)
+                if role_obj is not None and role_obj in member.roles:
+                    try:
+                        await member.remove_roles(role_obj, reason="Team unclaimed by RDC Staff")
+                        role_note = f"Removed <@&{role_id}>"
+                    except discord.Forbidden:
+                        role_note = "Missing permission to remove role"
+                else:
+                    role_note = "Role not present"
+
+                try:
+                    await member.edit(nick=None, reason="Team unclaimed by RDC Staff")
+                    nick_note = "Reset nickname"
+                except discord.Forbidden:
+                    nick_note = "Could not reset nickname"
+            else:
+                role_note = "Member left server"
+                nick_note = "Member left server"
+
+        await self.db.execute(
+            "UPDATE rdc_registered_teams SET leader_user_id = NULL, claimed_at = NULL WHERE id = ?",
+            (int(team_row["id"]),),
+        )
+        await self.db.commit()
+        await self.refresh_all_duo_lists(guild.id)
+
+        await interaction.followup.send(
+            f"<:Checkmark:1363627300339450011> **Unclaimed `{official_team}`!**\n"
+            f"• **Previous Leader:** <@{old_leader_int}> (`{old_leader_int}`)\n"
+            f"• **Role:** {role_note}\n"
+            f"• **Nickname:** {nick_note}\n"
+            "• **`/duo-list`:** Reset to `Aucun`.",
+            ephemeral=True,
+        )
+
+    @duo_unclaim.autocomplete("team_name")
+    async def duo_unclaim_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        if self.db is None or interaction.guild_id is None:
+            return []
+        query = f"%{current.strip()}%"
+        async with self.db.execute(
+            """
+            SELECT team_name, leader_user_id
+            FROM rdc_registered_teams
+            WHERE guild_id = ? AND team_name LIKE ?
+            ORDER BY (leader_user_id IS NOT NULL) DESC, id ASC
+            LIMIT 25
+            """,
+            (interaction.guild_id, query),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [
+            app_commands.Choice(
+                name=(
+                    f"✅ {r['team_name']} ({r['leader_user_id']})"
+                    if r["leader_user_id"]
+                    else f"⏳ {r['team_name']} (Aucun)"
+                )[:100],
+                value=str(r["team_name"])[:100],
+            )
+            for r in rows
+        ]
+
     async def process_role_request(
         self,
         *,
