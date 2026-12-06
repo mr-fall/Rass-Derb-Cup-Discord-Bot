@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 import aiosqlite
 import asyncpg
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from rass_derb_bot.config import Settings
 from rass_derb_bot.services.forms_repository import FormsRepository
@@ -52,6 +53,22 @@ class RassDerbBot(commands.Bot):
         self._persistent_views: list[discord.ui.View] = []
         self.db_pool: asyncpg.Pool | None = None
         self.forms: Any = None
+        self._presence_cycle = itertools.cycle(
+            [
+                discord.Activity(
+                    type=discord.ActivityType.watching,
+                    name="PUBG MOBILE FLASH • Rass Derb Cup",
+                ),
+                discord.Activity(
+                    type=discord.ActivityType.competing,
+                    name="30,000 MAD Cup",
+                ),
+                discord.Activity(
+                    type=discord.ActivityType.watching,
+                    name="Esports PUBG MOBILE MEA",
+                ),
+            ]
+        )
 
         self._register_prefix_commands()
 
@@ -138,8 +155,19 @@ class RassDerbBot(commands.Bot):
         synced = await self.tree.sync()
         logger.info("Backend auto-synced %d global application command(s).", len(synced))
 
+    @tasks.loop(minutes=2)
+    async def _rotate_presence(self) -> None:
+        activity = next(self._presence_cycle)
+        await self.change_presence(status=discord.Status.online, activity=activity)
+
+    @_rotate_presence.before_loop
+    async def _before_rotate_presence(self) -> None:
+        await self.wait_until_ready()
+
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (ID: %s)", self.user, self.user.id if self.user else "None")
+        if not self._rotate_presence.is_running():
+            self._rotate_presence.start()
         # Clear any guild-level duplicates to ensure clean 1x global commands everywhere
         for guild in self.guilds:
             try:
@@ -178,6 +206,8 @@ class RassDerbBot(commands.Bot):
         logger.info("Restored %d persistent form button(s).", len(buttons))
 
     async def close(self) -> None:
+        if self._rotate_presence.is_running():
+            self._rotate_presence.cancel()
         await super().close()
         if self.db_pool is not None:
             await self.db_pool.close()
