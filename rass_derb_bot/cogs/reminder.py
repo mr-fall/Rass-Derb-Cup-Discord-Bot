@@ -27,27 +27,26 @@ SUPPORT_CHAT_CHANNEL_ID = 1573156187313279057
 OPEN_TICKETS_CHANNEL_ID = 1572221063599890572
 QA_LOGS_CHANNEL_ID = 1572954164353568959
 
-# Dec 6, 2026 23:59 UTC+1 (Morocco)
-DEFAULT_CLOSE_TIMESTAMP = 1796597940
+# Dec 13, 2026 23:59 UTC+1 (Morocco)
+DEFAULT_CLOSE_TIMESTAMP = 1797202740
 BRAND_COLOR = 44799  # #00AEFF
 
 TARBOUCH_THUMBNAIL = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315153351844100/tarbouch-CX9vNw5B.png?ex=6b13acd8&is=6b125b58&hm=5a7837b05a078a6c1cea503daf7a928235597886d0d1085f58021d3bf3669139&"
-MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417416254722139/image.png?ex=6b136356&is=6b1211d6&hm=04cbf9e937a7b23eff3fc3dc899380865411eee93e9a274bc40b1641d349ba13&"
+MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1578970692366639227/flash_extended_dec13.jpg?ex=6b16228c&is=6b14d10c&hm=debf88376856ac425b7f19e05f53670dcbc9e419b08f9e68209d2478b6d29529&"
 PRIZE_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417914269605918/image.png?ex=6b1363cc&is=6b12124c&hm=cb21541e94a86a8ba8c7efb4ff7576d5654ab97474e3c22892f9a1e3e4888c4a&"
 RULES_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315798381404303/image.png?ex=6b13ad72&is=6b125bf2&hm=1bc36891293b7c2a5e5e45aeada14493f35551609a227b6d4cba47851249cb6a&"
 
 
 def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> discord.Embed:
-    """Build the main tournament closing reminder embed matching #flash｜announcement."""
+    """Build the main tournament extension reminder embed matching #flash｜announcement."""
     embed = discord.Embed(
-        title="<:PUBGMEsports:1363928965940514987> FINAL CALL — REGISTRATION CLOSES SOON! 🇲🇦",
+        title="<:PUBGMEsports:1363928965940514987> REGISTRATION EXTENDED — 13 DECEMBER! 🇲🇦",
         description=(
-            "<:Battle_Royale:1366930329687953451> **تذكير مهم لجميع لاعبي المغرب (`@Morocco`)!**\n"
-            "⚠️ **ما بقى والو ويتسد التسجيل!** التسجيل في بطولة **PUBG MOBILE FLASH: Rass Derb Cup** غادي يتقفل قريباً جداً!\n\n"
+            "🪂 **تم مد فترة التسجيل في PUBG MOBILE FLASH: Rass Derb Cup إلى غاية 13 ديسمبر!**\n\n"
+            "استغل الفرصة وشارك مع صحابك في أكبر بطولة ديال **DUOS** في المغرب 🇲🇦 على جوائز تصل إلى **30,000 درهم** 💰\n\n"
             f"⏳ **إغلاق التسجيل:** <t:{close_timestamp}:R>\n"
-            f"📅 **الموعد الدقيق:** <t:{close_timestamp}:F>\n\n"
-            "<:Checkmark:1363627300339450011> **سجّل فريقك (Duo) دابا قبل ما يفوت الأوان:**\n"
-            "🔗 **رابط التسجيل:** [pubgm.lgame.gg](https://pubgm.lgame.gg/)"
+            f"📅 **الموعد الجديد:** <t:{close_timestamp}:F>\n\n"
+            "📝 **سجّل الآن عبر الرابط:** [pubgm.lgame.gg](https://pubgm.lgame.gg/)"
         ),
         color=BRAND_COLOR,
     )
@@ -55,8 +54,8 @@ def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> disc
     embed.add_field(
         name="<:Events:1363933627485786353> المراحل القادمة",
         value=(
-            "• **Qualifiers:** 7 – 10 Dec (Online)\n"
-            "• **Play-ins:** 12 – 13 Dec (Broadcast + Wheel)\n"
+            "• **Registration:** Open until 13 Dec\n"
+            "• **Qualifiers & Play-ins:** Online (Schedule TBA)\n"
             "• **Grand Final:** (Offline Live)"
         ),
         inline=True,
@@ -303,7 +302,8 @@ class ReminderCog(commands.Cog):
         channel="Target channel for Announcement Channel (defaults to current channel).",
         mention_role="Optional role to tag in Announcement Channel (e.g., @Morocco).",
         role="Target role for Role DM (requires Server Members Intent).",
-        close_timestamp="Optional Unix timestamp for countdown (default: Dec 6, 2026 23:59 Morocco).",
+        close_timestamp="Optional Unix timestamp for countdown (default: Dec 13, 2026 23:59 Morocco).",
+        skip_already_sent="True = skip members who already received a reminder DM (default True).",
     )
     async def reminder(
         self,
@@ -314,6 +314,7 @@ class ReminderCog(commands.Cog):
         mention_role: discord.Role | None = None,
         role: discord.Role | None = None,
         close_timestamp: int | None = None,
+        skip_already_sent: bool = True,
     ) -> None:
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message(
@@ -360,7 +361,7 @@ class ReminderCog(commands.Cog):
                 return
             await interaction.response.defer(ephemeral=True, thinking=True)
             content = (
-                f"||{mention_role.mention}|| <:PUBGMEsports:1363928965940514987> | **FINAL CALL — REGISTRATION CLOSES SOON!**"
+                f"||{mention_role.mention}|| <:PUBGMEsports:1363928965940514987> | **REGISTRATION EXTENDED TO 13 DECEMBER!**"
                 if mention_role is not None
                 else None
             )
@@ -438,6 +439,7 @@ class ReminderCog(commands.Cog):
                 role_mention=role.mention,
                 requester_mention=interaction.user.mention,
                 tracker_msg=tracker_msg,
+                skip_already_sent=skip_already_sent,
             )
         )
         await interaction.followup.send(
@@ -454,28 +456,52 @@ class ReminderCog(commands.Cog):
         role_mention: str,
         requester_mention: str,
         tracker_msg: discord.Message | None,
+        skip_already_sent: bool = True,
     ) -> None:
         sent = 0
         failed = 0
+        skipped = 0
         total = len(members)
         for index, member in enumerate(members):
-            try:
-                await member.send(embed=embed, view=view)
-                sent += 1
-            except (discord.Forbidden, discord.HTTPException):
-                failed += 1
+            already_sent = False
+            if skip_already_sent and self.bot.user is not None:
+                try:
+                    dm = member.dm_channel or await member.create_dm()
+                    async for msg in dm.history(limit=8):
+                        if (
+                            msg.author.id == self.bot.user.id
+                            and msg.embeds
+                            and msg.embeds[0].title
+                            and (
+                                "FINAL CALL" in msg.embeds[0].title
+                                or "REGISTRATION EXTENDED" in msg.embeds[0].title
+                            )
+                        ):
+                            already_sent = True
+                            break
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
 
-            if tracker_msg is not None and (index + 1) % 5 == 0 and index + 1 < total:
+            if already_sent:
+                skipped += 1
+            else:
+                try:
+                    await member.send(embed=embed, view=view)
+                    sent += 1
+                except (discord.Forbidden, discord.HTTPException):
+                    failed += 1
+
+            if tracker_msg is not None and (index + 1) % 10 == 0 and index + 1 < total:
                 await self._update_tracker(
-                    tracker_msg, role_mention, requester_mention, total, sent, failed, done=False
+                    tracker_msg, role_mention, requester_mention, total, sent + skipped, failed, done=False
                 )
 
-            if index + 1 < total:
+            if not already_sent and index + 1 < total:
                 await asyncio.sleep(1.2)
 
         if tracker_msg is not None:
             await self._update_tracker(
-                tracker_msg, role_mention, requester_mention, total, sent, failed, done=True
+                tracker_msg, role_mention, requester_mention, total, sent + skipped, failed, done=True
             )
 
     async def _update_tracker(
@@ -624,7 +650,10 @@ class ReminderCog(commands.Cog):
                         msg.author.id == self.bot.user.id
                         and msg.embeds
                         and msg.embeds[0].title
-                        and "FINAL CALL" in msg.embeds[0].title
+                        and (
+                            "FINAL CALL" in msg.embeds[0].title
+                            or "REGISTRATION EXTENDED" in msg.embeds[0].title
+                        )
                     ):
                         await msg.edit(embed=embed, view=view)
                         edited += 1
