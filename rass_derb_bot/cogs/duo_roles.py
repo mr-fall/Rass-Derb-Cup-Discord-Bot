@@ -159,27 +159,19 @@ def build_duo_list_embeds(teams: list[dict[str, Any]]) -> list[discord.Embed]:
 
     embeds: list[discord.Embed] = []
     for page_idx, chunk in enumerate(chunks, start=1):
-        title = (
-            "<:PUBGMEsports:1363928965940514987> REGISTERED DUOS LIST — RASS DERB CUP 🇲🇦"
-            if page_idx == 1
-            else f"<:PUBGMEsports:1363928965940514987> REGISTERED DUOS LIST (Page {page_idx}/{len(chunks)})"
-        )
-        header = (
-            f"<:Events:1363933627485786353> **Verified Leaders:** `{claimed_count} / {total_count}`\n\n"
-            if page_idx == 1
-            else ""
-        )
         embed = discord.Embed(
-            title=title,
-            description=header + "\n".join(chunk),
+            title="<:PUBGMEsports:1363928965940514987> REGISTERED DUOS LIST — RASS DERB CUP 🇲🇦",
+            description=(
+                f"<:Events:1363933627485786353> **Verified Leaders:** `{claimed_count} / {total_count}` • "
+                f"**Page {page_idx}/{len(chunks)}**\n\n"
+                + "\n".join(chunk)
+            ),
             color=BRAND_COLOR,
             timestamp=datetime.now(timezone.utc),
         )
-        if page_idx == 1:
-            embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
-        if page_idx == len(chunks):
-            embed.set_image(url=MAIN_BANNER)
-            embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Auto-updates live")
+        embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
+        embed.set_image(url=MAIN_BANNER)
+        embed.set_footer(text=f"PUBG MOBILE FLASH — Rass Derb Cup • Page {page_idx}/{len(chunks)}")
         embeds.append(embed)
     return embeds
 
@@ -383,6 +375,34 @@ class DuoAnnounceView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button[Any]
     ) -> None:
         await self.cog.handle_check_my_status(interaction)
+
+
+class DuoListPaginationView(discord.ui.View):
+    """Persistent 2-arrow pagination buttons for /duo-list."""
+
+    def __init__(self, cog: DuoRolesCog) -> None:
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(
+        emoji="◀️",
+        style=discord.ButtonStyle.secondary,
+        custom_id="rdc:duolist:prev",
+    )
+    async def prev_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self.cog.handle_duo_list_page(interaction, delta=-1)
+
+    @discord.ui.button(
+        emoji="▶️",
+        style=discord.ButtonStyle.secondary,
+        custom_id="rdc:duolist:next",
+    )
+    async def next_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self.cog.handle_duo_list_page(interaction, delta=1)
 
 
 class DuoRolesCog(commands.Cog):
@@ -676,31 +696,27 @@ class DuoRolesCog(commands.Cog):
         embeds = build_duo_list_embeds(teams)
 
         assert self.db is not None
-        first_msg: discord.Message | None = None
-        for page_index, embed in enumerate(embeds):
-            try:
-                msg = await target.send(embed=embed)
-            except discord.Forbidden:
-                await interaction.followup.send(
-                    f"❌ Missing permission to post in {target.mention}.",
-                    ephemeral=True,
-                )
-                return
-            if first_msg is None:
-                first_msg = msg
-            await self.db.execute(
-                """
-                INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
-                VALUES (?, ?, ?, ?)
-                """,
-                (msg.id, interaction.guild.id, target.id, page_index),
+        try:
+            msg = await target.send(embed=embeds[0], view=DuoListPaginationView(self))
+        except discord.Forbidden:
+            await interaction.followup.send(
+                f"❌ Missing permission to post in {target.mention}.",
+                ephemeral=True,
             )
+            return
+
+        await self.db.execute(
+            """
+            INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
+            VALUES (?, ?, ?, ?)
+            """,
+            (msg.id, interaction.guild.id, target.id, 0),
+        )
         await self.db.commit()
 
-        jump = first_msg.jump_url if first_msg else target.mention
         await interaction.followup.send(
-            f"✅ Posted live `/duo-list` ({len(embeds)} page(s), {len(teams)} teams) in {target.mention}: {jump}\n"
-            "*(It will auto-update automatically whenever a Team Leader is verified!)*",
+            f"✅ Posted live `/duo-list` ({len(embeds)} page(s), {len(teams)} teams) in {target.mention}: {msg.jump_url}\n"
+            "*(Use the ◀️ ▶️ buttons to switch pages — auto-updates whenever a Team Leader is verified!)*",
             ephemeral=True,
         )
 
@@ -1917,6 +1933,36 @@ class DuoRolesCog(commands.Cog):
             ephemeral=True,
         )
 
+    async def handle_duo_list_page(self, interaction: discord.Interaction, delta: int) -> None:
+        """Switch /duo-list page when a user clicks ◀️ or ▶️."""
+        if interaction.guild is None or interaction.message is None or self.db is None:
+            return
+        teams = await self._list_teams(interaction.guild.id)
+        embeds = build_duo_list_embeds(teams)
+        total_pages = len(embeds)
+
+        async with self.db.execute(
+            "SELECT page_index FROM rdc_duo_list_messages WHERE message_id = ?",
+            (interaction.message.id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+
+        current_idx = int(row["page_index"]) if row and row["page_index"] is not None else 0
+        new_idx = (current_idx + delta) % total_pages
+
+        await self.db.execute(
+            """
+            INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
+            VALUES (?, ?, ?, ?)
+            """,
+            (interaction.message.id, interaction.guild.id, interaction.channel_id or 0, new_idx),
+        )
+        await self.db.commit()
+        await interaction.response.edit_message(
+            embed=embeds[new_idx],
+            view=DuoListPaginationView(self),
+        )
+
     async def _list_teams(self, guild_id: int) -> list[dict[str, Any]]:
         assert self.db is not None
         async with self.db.execute(
@@ -1946,7 +1992,7 @@ class DuoRolesCog(commands.Cog):
         for row in targets:
             page_idx = int(row["page_index"]) if row["page_index"] is not None else 0
             if page_idx >= len(embeds):
-                continue
+                page_idx = len(embeds) - 1
             channel = self.bot.get_channel(int(row["channel_id"]))
             if channel is None:
                 try:
@@ -1957,7 +2003,7 @@ class DuoRolesCog(commands.Cog):
                 continue
             try:
                 msg = await channel.fetch_message(int(row["message_id"]))
-                await msg.edit(embed=embeds[page_idx])
+                await msg.edit(embed=embeds[page_idx], view=DuoListPaginationView(self))
             except discord.NotFound:
                 await self.db.execute(
                     "DELETE FROM rdc_duo_list_messages WHERE message_id = ?",
@@ -1973,4 +2019,5 @@ async def setup(bot: RassDerbBot) -> None:
     bot.add_view(DuoRequestButtonView(cog))
     bot.add_view(DuoLogActionView(cog))
     bot.add_view(DuoAnnounceView(cog))
+    bot.add_view(DuoListPaginationView(cog))
     await bot.add_cog(cog)
