@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import difflib
 import io
 import logging
 from datetime import datetime, timezone
@@ -1008,7 +1009,7 @@ class DuoRolesCog(commands.Cog):
 
         await interaction.response.defer(ephemeral=True, thinking=True)
 
-        # Look up team by normalized team name OR matching both IDs
+        # Look up team by normalized team name
         norm_name = normalize_team(submitted_team)
         async with self.db.execute(
             """
@@ -1019,25 +1020,17 @@ class DuoRolesCog(commands.Cog):
         ) as cursor:
             team_row = await cursor.fetchone()
 
-        verified = False
-        failure_reason = ""
-        official_team_name = submitted_team
-
-        if team_row is None:
-            failure_reason = "Team Name not found in registered database."
-        else:
-            official_team_name = str(team_row["team_name"])
-            expected_ids = {normalize_id(team_row["p1_id"]), normalize_id(team_row["p2_id"])}
-            submitted_ids = {submitted_p1, submitted_p2}
-            if submitted_ids != expected_ids:
-                failure_reason = "Player 1 / Player 2 IDs do not match the registered roster."
-            elif (
-                team_row["leader_user_id"] is not None
-                and int(team_row["leader_user_id"]) != member.id
-            ):
-                failure_reason = f"Already claimed by <@{team_row['leader_user_id']}>."
-            else:
-                verified = True
+        official_team_name = str(team_row["team_name"]) if team_row else submitted_team
+        auto_refuse_reason = await self._determine_auto_refuse_reason(
+            guild_id=guild.id,
+            submitted_team=submitted_team,
+            member_id=member.id,
+            p1=submitted_p1,
+            p2=submitted_p2,
+            team_row=team_row,
+        )
+        verified = auto_refuse_reason == ""
+        failure_reason = auto_refuse_reason
 
         # Fetch settings
         async with self.db.execute(
@@ -1100,17 +1093,147 @@ class DuoRolesCog(commands.Cog):
                 team_row=team_row,
             )
 
-        # 5. Ephemeral response to requester (short & using server emojis)
+        # 5. If auto-refused, notify #flash｜support-chat and reply with exact reason
         if verified:
             await interaction.followup.send(
-                f"<:Checkmark:1363627300339450011> **Done!** Khaditi role <@&{role_id}> w tbadl pseudo l **`{official_team_name}`**.",
+                f"{E_CHECK} **Done!** Khaditi role <@&{role_id}> w tbadl pseudo l **`{official_team_name}`**.",
                 ephemeral=True,
             )
         else:
+            await self._notify_refusal_channel(
+                guild=guild,
+                leader_id=member.id,
+                team_name=official_team_name,
+                reason=auto_refuse_reason,
+            )
             await interaction.followup.send(
-                "<a:Loading:1363940655528935504> **Check Soon...** Your request has been sent to staff for verification.",
+                f"{E_CROSS} **تم رفض الطلب:** {auto_refuse_reason}\n"
+                f"تم إرسال التفاصيل في <#{RDC_REFUSE_NOTIFY_CHANNEL_ID}>.",
                 ephemeral=True,
             )
+
+    async def _determine_auto_refuse_reason(
+        self,
+        *,
+        guild_id: int,
+        submitted_team: str,
+        member_id: int,
+        p1: str,
+        p2: str,
+        team_row: Any,
+    ) -> str:
+        """Return empty string if verified, or the exact Arabic refusal reason for the 5 failure cases."""
+        assert self.db is not None
+        norm_name = normalize_team(submitted_team)
+
+        if team_row is None:
+            # Check close team name match with at least one matching ID -> wrong P1/P2 ID
+            async with self.db.execute(
+                "SELECT team_name_norm, p1_id, p2_id FROM rdc_registered_teams WHERE guild_id = ?",
+                (guild_id,),
+            ) as cursor:
+                all_teams = await cursor.fetchall()
+
+            norm_map = {str(r["team_name_norm"]): r for r in all_teams}
+            close = difflib.get_close_matches(norm_name, list(norm_map.keys()), n=1, cutoff=0.75)
+            if close:
+                c_row = norm_map[close[0]]
+                c_ids = {normalize_id(str(c_row["p1_id"])), normalize_id(str(c_row["p2_id"]))}
+                if p1 in c_ids or p2 in c_ids:
+                    return (
+                        "أحد أرقام الـ PUBG ID (P1 أو P2) غير صحيح أو غير مطابق للمسجّل في lgame.gg. "
+                        "تحقق من الـ IDs في تسجيلك وأعد إرسال الطلب."
+                    )
+
+            p1_teams = await self._find_id_teams(guild_id, p1)
+            p2_teams = await self._find_id_teams(guild_id, p2)
+            if p1_teams or p2_teams:
+                return (
+                    "اسم الفريق غير مطابق! تأكد من الاسم الدقيق (Team Name) الذي سجّلت به في موقع lgame.gg "
+                    "وأعد إرسال الطلب بنفس الاسم بالضبط."
+                )
+
+            return (
+                "لم يتم العثور على تسجيل مكتمل لهذا الفريق في lgame.gg. "
+                "تأكد من إتمام التسجيل بلاعبَين (Duo) عبر https://pubgm.lgame.gg/ ثم أعد المحاولة."
+            )
+
+        p1_db = normalize_id(str(team_row["p1_id"]))
+        p2_db = normalize_id(str(team_row["p2_id"]))
+        if not p1_db or not p2_db or p1_db == p2_db:
+            return (
+                "لم يتم العثور على تسجيل مكتمل لهذا الفريق في lgame.gg. "
+                "تأكد من إتمام التسجيل بلاعبَين (Duo) عبر https://pubgm.lgame.gg/ ثم أعد المحاولة."
+            )
+
+        if p1 == p2 or {p1, p2} != {p1_db, p2_db}:
+            return (
+                "أحد أرقام الـ PUBG ID (P1 أو P2) غير صحيح أو غير مطابق للمسجّل في lgame.gg. "
+                "تحقق من الـ IDs في تسجيلك وأعد إرسال الطلب."
+            )
+
+        if team_row["leader_user_id"] is not None and int(team_row["leader_user_id"]) != member_id:
+            return (
+                "تم تأكيد هذا الفريق مسبقاً من حساب قائد آخر. "
+                "يُسمح لقائد واحد فقط (Team Leader) بالحصول على الرول."
+            )
+
+        # Check if either PUBG ID is already part of ANOTHER validated/claimed Duo in Discord
+        async with self.db.execute(
+            """
+            SELECT team_name, team_name_norm, p1_id, p2_id
+            FROM rdc_registered_teams
+            WHERE guild_id = ? AND leader_user_id IS NOT NULL AND team_name_norm != ?
+            """,
+            (guild_id, norm_name),
+        ) as cursor:
+            claimed_others = await cursor.fetchall()
+
+        for other in claimed_others:
+            other_ids = {normalize_id(str(other["p1_id"])), normalize_id(str(other["p2_id"]))}
+            if p1 in other_ids or p2 in other_ids:
+                return (
+                    "الـ PUBG ID الذي أدخلته مسجّل باسم فريق آخر في قاعدة البيانات. "
+                    "تأكد من كتابة اسم الفريق الصحيح المسجّل في lgame.gg أو تواصل معنا."
+                )
+
+        return ""
+
+    async def _notify_refusal_channel(
+        self,
+        *,
+        guild: discord.Guild,
+        leader_id: int,
+        team_name: str,
+        reason: str,
+    ) -> bool:
+        """Post the refusal embed tagging the user in #flash｜support-chat."""
+        refuse_embed = discord.Embed(
+            title=f"{E_CROSS} Duo Role Request Refused — {team_name}",
+            description=(
+                f"تم رفض طلب رول المشاركين الخاص بـ <@{leader_id}> في **{guild.name}**.\n\n"
+                f"**السبب (Why):**\n> {reason}\n\n"
+                f"{E_MENTION} يُرجى تصحيح المعلومات وإعادة الإرسال في <#{1578818582295613510}>."
+            ),
+            color=VIVID_RED,
+        )
+        refuse_embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
+        refuse_embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
+
+        notify_channel = guild.get_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
+        if notify_channel is None:
+            try:
+                fetched = await self.bot.fetch_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
+                notify_channel = fetched if isinstance(fetched, discord.TextChannel) else None
+            except discord.HTTPException:
+                notify_channel = None
+        if not isinstance(notify_channel, discord.TextChannel):
+            return False
+        try:
+            await notify_channel.send(content=f"<@{leader_id}>", embed=refuse_embed)
+            return True
+        except discord.HTTPException:
+            return False
 
     async def _find_id_teams(
         self, guild_id: int, pubg_id: str, exclude_team_norm: str | None = None
@@ -1302,7 +1425,7 @@ class DuoRolesCog(commands.Cog):
             team_row=team_row,
             leader_exists=True,
         )
-        status = "approved" if verified else "pending"
+        status = "approved" if verified else ("refused" if failure_reason else "pending")
         embed = self._build_log_embed(
             member_name=member.display_name,
             member_avatar=member.display_avatar.url,
@@ -1313,6 +1436,7 @@ class DuoRolesCog(commands.Cog):
             verified=verified,
             diagnostics=diagnostics,
             status=status,
+            refuse_reason=failure_reason if not verified else "",
         )
         try:
             log_msg = await channel.send(embed=embed, view=DuoLogActionView(self))
@@ -1321,7 +1445,7 @@ class DuoRolesCog(commands.Cog):
                     """
                     INSERT OR REPLACE INTO rdc_role_requests
                         (log_message_id, guild_id, channel_id, leader_id, team_name, p1_id, p2_id, verified, status, refuse_reason, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', datetime('now'))
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
                     """,
                     (
                         log_msg.id,
@@ -1333,6 +1457,7 @@ class DuoRolesCog(commands.Cog):
                         p2,
                         1 if verified else 0,
                         status,
+                        failure_reason if not verified else "",
                     ),
                 )
                 await self.db.commit()
@@ -1627,32 +1752,12 @@ class DuoRolesCog(commands.Cog):
             except discord.HTTPException:
                 pass
 
-        refuse_embed = discord.Embed(
-            title=f"{E_CROSS} Duo Role Request Refused — {team_name}",
-            description=(
-                f"تم رفض طلب رول المشاركين الخاص بـ <@{leader_id}> في **{guild.name}**.\n\n"
-                f"**السبب (Why):**\n> {reason}\n\n"
-                f"{E_MENTION} يُرجى تصحيح المعلومات وإعادة الإرسال في <#{1578818582295613510}>."
-            ),
-            color=VIVID_RED,
+        room_sent = await self._notify_refusal_channel(
+            guild=guild,
+            leader_id=leader_id,
+            team_name=team_name,
+            reason=reason,
         )
-        refuse_embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
-        refuse_embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
-
-        room_sent = False
-        notify_channel = guild.get_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
-        if notify_channel is None:
-            try:
-                fetched = await self.bot.fetch_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
-                notify_channel = fetched if isinstance(fetched, discord.TextChannel) else None
-            except discord.HTTPException:
-                notify_channel = None
-        if isinstance(notify_channel, discord.TextChannel):
-            try:
-                await notify_channel.send(content=f"<@{leader_id}>", embed=refuse_embed)
-                room_sent = True
-            except discord.HTTPException:
-                room_sent = False
 
         room_note = f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ✅" if room_sent else f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ❌"
         await interaction.followup.send(

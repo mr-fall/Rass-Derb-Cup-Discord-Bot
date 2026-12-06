@@ -116,6 +116,54 @@ class PremiumAndEconomyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("PUBG ID P1:** Matched", diag)
             self.assertIn("PUBG ID P2:** Not Matched", diag)
             self.assertIn("Found in: **Team Beta**", diag)
+
+            # Test all 5 Smart Auto-Refuse Rules
+            # 1. Wrong Team Name but ID exists in Team Beta
+            r1 = await cog._determine_auto_refuse_reason(
+                guild_id=1, submitted_team="Wrong Name", member_id=501,
+                p1="5333333333", p2="5444444444", team_row=None,
+            )
+            self.assertIn("اسم الفريق غير مطابق", r1)
+
+            # 2. Correct Team Name (or close) but wrong P2 ID
+            r2 = await cog._determine_auto_refuse_reason(
+                guild_id=1, submitted_team="Team Alpha", member_id=501,
+                p1="5111111111", p2="9999999999",
+                team_row={"team_name": "Team Alpha", "p1_id": "5111111111", "p2_id": "5222222222", "leader_user_id": None},
+            )
+            self.assertIn("أحد أرقام الـ PUBG ID", r2)
+
+            # 3. Clean team, but one ID already in another claimed team
+            await cog.db.execute(
+                "INSERT INTO rdc_registered_teams (guild_id, team_name, team_name_norm, p1_id, p2_id, leader_user_id) VALUES (?, ?, ?, ?, ?, ?)",
+                (1, "Team Claimed", "team claimed", "5555555555", "5666666666", 777),
+            )
+            await cog.db.execute(
+                "INSERT INTO rdc_registered_teams (guild_id, team_name, team_name_norm, p1_id, p2_id) VALUES (?, ?, ?, ?, ?)",
+                (1, "Team Duplicate", "team duplicate", "5555555555", "5888888888"),
+            )
+            await cog.db.commit()
+            r3 = await cog._determine_auto_refuse_reason(
+                guild_id=1, submitted_team="Team Duplicate", member_id=502,
+                p1="5555555555", p2="5888888888",
+                team_row={"team_name": "Team Duplicate", "p1_id": "5555555555", "p2_id": "5888888888", "leader_user_id": None},
+            )
+            self.assertIn("مسجّل باسم فريق آخر", r3)
+
+            # 4. Already claimed by another leader
+            r4 = await cog._determine_auto_refuse_reason(
+                guild_id=1, submitted_team="Team Claimed", member_id=503,
+                p1="5555555555", p2="5666666666",
+                team_row={"team_name": "Team Claimed", "p1_id": "5555555555", "p2_id": "5666666666", "leader_user_id": 777},
+            )
+            self.assertIn("تم تأكيد هذا الفريق مسبقاً", r4)
+
+            # 5. Incomplete / not found on lgame.gg
+            r5 = await cog._determine_auto_refuse_reason(
+                guild_id=1, submitted_team="Ghost Team", member_id=504,
+                p1="1010101010", p2="2020202020", team_row=None,
+            )
+            self.assertIn("لم يتم العثور على تسجيل مكتمل", r5)
         finally:
             await cog.cog_unload()
 
