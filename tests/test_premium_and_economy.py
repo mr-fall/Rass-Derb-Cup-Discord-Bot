@@ -1,0 +1,74 @@
+"""Unit tests for Premium server gating and anti-exploit Economy services."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from rass_derb_bot.services import economy, premium
+
+
+class PremiumAndEconomyTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self._orig_cwd = os.getcwd()
+        self._tmpdir = tempfile.TemporaryDirectory()
+        os.chdir(self._tmpdir.name)
+
+    async def asyncTearDown(self) -> None:
+        os.chdir(self._orig_cwd)
+        self._tmpdir.cleanup()
+
+    async def test_official_guild_is_always_premium(self) -> None:
+        status = await premium.get_guild_premium_status(1337374824862842890)
+        self.assertTrue(status["active"])
+        self.assertTrue(status["official"])
+
+    async def test_grant_and_revoke_premium(self) -> None:
+        gid = 999888777666555444
+        before = await premium.get_guild_premium_status(gid)
+        self.assertFalse(before["active"])
+
+        await premium.grant_guild_premium(gid, granted_by=922592319826427955, days=30, plan="Pro Esports")
+        after = await premium.get_guild_premium_status(gid)
+        self.assertTrue(after["active"])
+        self.assertEqual(after["plan"], "Pro Esports")
+
+        revoked = await premium.revoke_guild_premium(gid)
+        self.assertTrue(revoked)
+        final = await premium.get_guild_premium_status(gid)
+        self.assertFalse(final["active"])
+
+    async def test_daily_claim_cooldown_and_transfer_tax(self) -> None:
+        u1 = 1001
+        u2 = 1002
+        res = await economy.claim_daily(u1, guild_id=12345)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["streak"], 1)
+        self.assertGreaterEqual(res["total_reward"], economy.DAILY_BASE_MIN)
+
+        # Second claim immediately should hit cooldown
+        res2 = await economy.claim_daily(u1, guild_id=12345)
+        self.assertFalse(res2["ok"])
+        self.assertEqual(res2["reason"], "cooldown")
+
+        # Transfer 100 coins -> 5% tax = 5, receiver gets 95
+        tx = await economy.transfer_coins(u1, u2, 100, guild_id=12345)
+        self.assertTrue(tx["ok"])
+        self.assertEqual(tx["tax"], 5)
+        self.assertEqual(tx["received"], 95)
+
+        p2 = await economy.get_user_profile(u2)
+        self.assertEqual(p2["balance"], 95)
+
+    async def test_admin_adjust_and_leaderboard(self) -> None:
+        await economy.admin_adjust_coins(2001, 500, guild_id=1)
+        await economy.admin_adjust_coins(2002, 900, guild_id=1)
+        top = await economy.get_leaderboard(limit=5)
+        self.assertEqual(top[0]["user_id"], 2002)
+        self.assertEqual(top[1]["user_id"], 2001)
+
+
+if __name__ == "__main__":
+    unittest.main()

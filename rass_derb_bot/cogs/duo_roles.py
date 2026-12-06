@@ -14,6 +14,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.services.premium import ensure_premium
+
 if TYPE_CHECKING:
     from rass_derb_bot.bot import RassDerbBot
 
@@ -392,6 +394,8 @@ class DuoRolesCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
+            return
 
         role_id = participant_role.id if participant_role else RDC_PARTICIPANT_ROLE_ID
         assert self.db is not None
@@ -454,6 +458,8 @@ class DuoRolesCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
+            return
 
         assert self.db is not None
         clean_team = " ".join(team_name.strip().split())
@@ -502,6 +508,8 @@ class DuoRolesCog(commands.Cog):
                 "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -564,6 +572,8 @@ class DuoRolesCog(commands.Cog):
                 "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
             return
 
         target = channel or interaction.channel
@@ -630,6 +640,8 @@ class DuoRolesCog(commands.Cog):
                 "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
             return
 
         clean_leader = "".join(ch for ch in leader_id if ch.isdigit())
@@ -773,6 +785,8 @@ class DuoRolesCog(commands.Cog):
                 "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
             return
 
         assert self.db is not None

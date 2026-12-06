@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from rass_derb_bot.cogs.embed import is_staff
+from rass_derb_bot.services.premium import ensure_premium
 from rass_derb_bot.ui.form_submission import FormSubmissionModal
 
 if TYPE_CHECKING:
@@ -330,6 +331,8 @@ class ReminderCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        if not await ensure_premium(interaction, "Tournament Reminder (/reminder)"):
+            return
 
         ts = close_timestamp or DEFAULT_CLOSE_TIMESTAMP
         embed = build_reminder_embed(ts)
@@ -560,6 +563,8 @@ class ReminderCog(commands.Cog):
                 "❌ You need staff permissions to use `/reminder-update`.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Tournament Reminder Update (/reminder-update)"):
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)

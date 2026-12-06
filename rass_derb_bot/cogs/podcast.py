@@ -15,6 +15,7 @@ from discord.ext import commands
 
 from rass_derb_bot.cogs.embed import is_staff
 from rass_derb_bot.services.embed_payload import EmbedPayloadError, parse_embed_payload
+from rass_derb_bot.services.premium import ensure_premium
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +193,8 @@ class PodcastCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        if not await ensure_premium(interaction, "Smart Mass DM Broadcast (/podcast)"):
+            return
 
         if mention == "Role" and role is None:
             await interaction.response.send_message(
@@ -330,6 +333,8 @@ class PodcastCog(commands.Cog):
                 "❌ You need staff permissions to stop a broadcast.",
                 ephemeral=True,
             )
+            return
+        if not await ensure_premium(interaction, "Smart Mass DM Broadcast (/podcast-stop)"):
             return
 
         task = self._active_tasks.get(interaction.guild.id)
