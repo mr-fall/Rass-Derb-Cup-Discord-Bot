@@ -57,7 +57,7 @@ def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> disc
         value=(
             "• **Qualifiers:** 7 – 10 Dec (Online)\n"
             "• **Play-ins:** 12 – 13 Dec (Broadcast + Wheel)\n"
-            "• **Grand Final:** 19 Dec (Offline Live)"
+            "• **Grand Final:** (Offline Live)"
         ),
         inline=True,
     )
@@ -107,7 +107,7 @@ def build_rulebook_embed() -> discord.Embed:
             "• **النظام:** Duo (لاعبين فقط، بدون بدلاء، فريق واحد لكل لاعب).\n"
             "• **العمر:** 16+ سنة (16–17 بموافقة ولي الأمر).\n"
             "• **الأجهزة:** الهاتف فقط (**PUBG MOBILE** أو **PUBG MOBILE FLASH** Cross-Play). المحاكي والآيباد ممنوعين.\n"
-            "• **الالتزام:** الحضور الشخصي مطلوب للـ **Grand Final (19 Dec)** للفرق الـ 4 المتأهلة.\n\n"
+            "• **الالتزام:** الحضور الشخصي مطلوب للـ **Grand Final (Offline Live)** للفرق الـ 4 المتأهلة.\n\n"
             f"📥 **لتحميل ملف القوانين الكامل (PDF):** اضغط على الزر أسفله للانتقال مباشرة إلى <#{RULES_CHANNEL_ID}>."
         ),
         color=BRAND_COLOR,
@@ -510,6 +510,162 @@ class ReminderCog(commands.Cog):
             await tracker_msg.edit(embed=progress_embed)
         except discord.HTTPException:
             pass
+
+    @app_commands.command(
+        name="reminder-update",
+        description="Update previously sent /reminder DMs & fix stuck tracker status in this channel.",
+    )
+    @app_commands.describe(
+        role="Role whose members received the reminder DM (e.g., @Morocco).",
+        close_timestamp="Optional Unix timestamp for countdown (default: Dec 6, 2026 23:59 Morocco).",
+    )
+    async def reminder_update(
+        self,
+        interaction: discord.Interaction,
+        role: discord.Role,
+        close_timestamp: int | None = None,
+    ) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Use this inside a server.", ephemeral=True)
+            return
+        if not is_staff(interaction.user):
+            await interaction.response.send_message(
+                "❌ You need staff permissions to use `/reminder-update`.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        # 1. Fix any stuck '⏳ Sending...' tracker messages in the current channel
+        fixed_trackers = 0
+        if isinstance(interaction.channel, discord.TextChannel) and self.bot.user is not None:
+            try:
+                async for msg in interaction.channel.history(limit=30):
+                    if msg.author.id != self.bot.user.id or not msg.embeds:
+                        continue
+                    emb = msg.embeds[0]
+                    if (
+                        emb.title == "📣 Reminder DM — Live Delivery Tracker"
+                        and emb.description
+                        and "⏳ Sending..." in emb.description
+                    ):
+                        new_emb = discord.Embed(
+                            title=emb.title,
+                            description=emb.description.replace(
+                                "⏳ Sending...", "✅ Completed (Updated)"
+                            ),
+                            color=discord.Color.green(),
+                        )
+                        for f in emb.fields:
+                            new_emb.add_field(name=f.name, value=f.value, inline=f.inline)
+                        if emb.footer and emb.footer.text:
+                            new_emb.set_footer(text=emb.footer.text)
+                        await msg.edit(embed=new_emb)
+                        fixed_trackers += 1
+            except discord.HTTPException:
+                pass
+
+        # 2. Update already-sent /reminder DMs for members of the role
+        if self.bot.intents.members and not interaction.guild.chunked:
+            try:
+                await interaction.guild.chunk(cache=True)
+            except Exception as exc:
+                logger.warning("Could not chunk guild: %s", exc)
+
+        members = [m for m in role.members if not m.bot]
+        updated_embed = build_reminder_embed(close_timestamp or DEFAULT_CLOSE_TIMESTAMP)
+        updated_view = TournamentReminderView(self.bot)
+
+        status_msg: discord.Message | None = None
+        if isinstance(interaction.channel, discord.TextChannel):
+            init_embed = discord.Embed(
+                title="🔄 Updating Sent Reminder DMs...",
+                description=f"**Target:** {role.mention} (`0 / {len(members)}` checked)",
+                color=BRAND_COLOR,
+            )
+            status_msg = await interaction.channel.send(embed=init_embed)
+
+        asyncio.create_task(
+            self._update_sent_dms(
+                members=members,
+                embed=updated_embed,
+                view=updated_view,
+                role_mention=role.mention,
+                status_msg=status_msg,
+            )
+        )
+
+        await interaction.followup.send(
+            f"✅ Fixed **{fixed_trackers}** stuck tracker message(s) and started updating sent DMs for **{len(members)}** member(s) in {role.mention}!",
+            ephemeral=True,
+        )
+
+    async def _update_sent_dms(
+        self,
+        *,
+        members: list[discord.Member],
+        embed: discord.Embed,
+        view: TournamentReminderView,
+        role_mention: str,
+        status_msg: discord.Message | None,
+    ) -> None:
+        if self.bot.user is None:
+            return
+        checked = 0
+        edited = 0
+        total = len(members)
+        for member in members:
+            checked += 1
+            try:
+                dm = member.dm_channel or await member.create_dm()
+                async for msg in dm.history(limit=10):
+                    if (
+                        msg.author.id == self.bot.user.id
+                        and msg.embeds
+                        and msg.embeds[0].title
+                        and "FINAL CALL" in msg.embeds[0].title
+                    ):
+                        await msg.edit(embed=embed, view=view)
+                        edited += 1
+                        break
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+            if status_msg is not None and checked % 25 == 0 and checked < total:
+                try:
+                    await status_msg.edit(
+                        embed=discord.Embed(
+                            title="🔄 Updating Sent Reminder DMs...",
+                            description=(
+                                f"**Target:** {role_mention}\n"
+                                f"**Checked:** `{checked} / {total}`\n"
+                                f"**DMs Updated:** `{edited}`"
+                            ),
+                            color=BRAND_COLOR,
+                        )
+                    )
+                except discord.HTTPException:
+                    pass
+
+            if checked < total:
+                await asyncio.sleep(0.5)
+
+        if status_msg is not None:
+            try:
+                await status_msg.edit(
+                    embed=discord.Embed(
+                        title="✅ Reminder DMs Updated",
+                        description=(
+                            f"**Target:** {role_mention}\n"
+                            f"**Checked:** `{checked} / {total}`\n"
+                            f"**DMs Updated:** `{edited}`"
+                        ),
+                        color=discord.Color.green(),
+                    )
+                )
+            except discord.HTTPException:
+                pass
 
 
 async def setup(bot: RassDerbBot) -> None:

@@ -21,6 +21,8 @@ class ReminderEmbedTests(unittest.TestCase):
         self.assertEqual(embed.color.value, BRAND_COLOR)
         self.assertIn(f"<t:{DEFAULT_CLOSE_TIMESTAMP}:R>", embed.description or "")
         self.assertIn("pubgm.lgame.gg", embed.description or "")
+        self.assertIn("• **Grand Final:** (Offline Live)", embed.fields[0].value)
+        self.assertNotIn("19 Dec", embed.fields[0].value)
 
     def test_cash_prize_embed_shows_all_three_prizes(self) -> None:
         embed = build_cash_prize_embed()
