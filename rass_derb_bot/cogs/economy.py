@@ -9,7 +9,16 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from rass_derb_bot.emojis import E_CHECK, E_CROSS, E_EVENTS, E_TROPHY
+from rass_derb_bot.emojis import (
+    E_1ST,
+    E_AIRDROP,
+    E_CHECK,
+    E_COIN,
+    E_CROSS,
+    E_NBR_2,
+    E_NBR_3,
+    E_TROPHY,
+)
 from rass_derb_bot.services.economy import (
     CHAT_DAILY_CAP,
     CHAT_MIN_LENGTH,
@@ -93,12 +102,12 @@ class EconomyCog(commands.Cog):
         bar = _progress_bar(xp, needed)
 
         embed = discord.Embed(
-            title=f"{E_TROPHY} {target.display_name}'s Wallet",
+            title=f"{E_COIN} {target.display_name}'s Wallet",
             color=GOLD_COLOR,
         )
         embed.set_thumbnail(url=target.display_avatar.url)
-        embed.add_field(name="Balance", value=f"**{int(profile['balance']):,}** Coins", inline=True)
-        embed.add_field(name="Global Rank", value=f"**#{profile['rank']}**", inline=True)
+        embed.add_field(name=f"{E_COIN} Balance", value=f"**{int(profile['balance']):,}** Coins", inline=True)
+        embed.add_field(name=f"{E_TROPHY} Global Rank", value=f"**#{profile['rank']}**", inline=True)
         embed.add_field(name="Daily Streak", value=f"**{int(profile['daily_streak'])}** day(s)", inline=True)
         embed.add_field(
             name=f"Level {level}",
@@ -140,12 +149,12 @@ class EconomyCog(commands.Cog):
             return
 
         embed = discord.Embed(
-            title=f"{E_EVENTS} Daily Reward Claimed!",
+            title=f"{E_AIRDROP} Daily Reward Claimed!",
             description=(
-                f"You received **+{result['total_reward']:,} Coins**!\n"
+                f"You received **+{result['total_reward']:,}** {E_COIN}\n"
                 f"• Base: `{result['base']:,}`\n"
                 f"• Streak: `+{result['streak_bonus']:,}` (**Day {result['streak']}/7**)\n\n"
-                f"{E_TROPHY} **Balance:** `{result['balance']:,}` Coins"
+                f"{E_COIN} **Balance:** `{result['balance']:,}` Coins"
             ),
             color=GOLD_COLOR,
         )
@@ -230,12 +239,12 @@ class EconomyCog(commands.Cog):
             )
             return
 
-        medals = {1: E_TROPHY, 2: "`#2`", 3: "`#3`"}
+        medals = {1: E_1ST, 2: E_NBR_2, 3: E_NBR_3}
         lines = []
         for idx, row in enumerate(rows, start=1):
             badge = medals.get(idx, f"`#{idx}`")
             lines.append(
-                f"{badge} <@{row['user_id']}> — **{int(row['balance']):,}** Coins • Lv.{int(row['level'])}"
+                f"{badge} <@{row['user_id']}> — **{int(row['balance']):,}** {E_COIN} • Lv.{int(row['level'])}"
             )
 
         embed = discord.Embed(
