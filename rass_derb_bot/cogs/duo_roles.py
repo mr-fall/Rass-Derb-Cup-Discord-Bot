@@ -19,8 +19,10 @@ from rass_derb_bot.emojis import (
     E_CHECK,
     E_CROSS,
     E_LOADING,
+    E_MARU_LOADER,
     E_MENTION,
     E_PUBGM_ESPORTS,
+    E_RED_VERIFY,
     E_RULES,
     E_SEARCH,
     E_TROPHY,
@@ -364,15 +366,15 @@ class DuoAnnounceView(discord.ui.View):
             discord.ui.Button(
                 label="Request Your Role",
                 style=discord.ButtonStyle.link,
-                emoji=discord.PartialEmoji.from_str(E_VERIFY),
+                emoji=discord.PartialEmoji.from_str(E_RED_VERIFY),
                 url=RDC_REQUEST_CHANNEL_URL,
             )
         )
 
     @discord.ui.button(
         label="Check My Status",
-        style=discord.ButtonStyle.primary,
-        emoji=discord.PartialEmoji.from_str(E_SEARCH),
+        style=discord.ButtonStyle.danger,
+        emoji=discord.PartialEmoji.from_str(E_MARU_LOADER),
         custom_id="rdc:announce:check_status",
     )
     async def check_status_btn(
@@ -1770,10 +1772,10 @@ class DuoRolesCog(commands.Cog):
             title=f"{E_PUBGM_ESPORTS} DUO ROLE REQUEST — RASS DERB CUP 🇲🇦",
             description=(
                 f"{E_TROPHY} **تم تأكيد لائحة الفرق المسجلة في PUBG MOBILE FLASH: Rass Derb Cup!**\n\n"
-                f"{E_VERIFY} إذا كنتِ مسجّل مع شريكك، توجه دابا لـ <#{1578818582295613510}> أو ضغط على **Request Your Role** لتأكيد فريقك وأخذ رول المشاركين.\n"
-                f"{E_SEARCH} تقدر تراقب حالة الطلب ديالك مباشرة عبر زر **Check My Status** أسفله (Validated / Check Soon / Refused)."
+                f"{E_RED_VERIFY} إذا كنتِ مسجّل مع شريكك، توجه دابا لـ <#{1578818582295613510}> أو ضغط على **Request Your Role** لتأكيد فريقك وأخذ رول المشاركين.\n"
+                f"{E_MARU_LOADER} تقدر تراقب حالة الطلب ديالك مباشرة عبر زر **Check My Status** أسفله (Validated / Check Soon / Refused)."
             ),
-            color=BRAND_COLOR,
+            color=VIVID_RED,
         )
         embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
         embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
