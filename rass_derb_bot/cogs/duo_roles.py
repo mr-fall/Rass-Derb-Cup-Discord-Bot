@@ -45,6 +45,7 @@ MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/157241
 LOGS_BANNER = "https://media.discordapp.net/attachments/1572954164353568959/1578815318892093523/form-banner.png?ex=6b1591d8&is=6b144058&hm=2d39ba30488591981bf0408af90b652eef46cdd8f67adaa528ede15d77cde422&format=webp&quality=lossless"
 
 RDC_REQUEST_CHANNEL_URL = "https://discord.com/channels/1337374824862842890/1578818582295613510"
+RDC_REFUSE_NOTIFY_CHANNEL_ID = 1573156187313279057
 TEASER_BLUR_PATH = Path("rass_derb_bot/assets/duo_teaser_blur.jpg")
 
 VIVID_GREEN = 0x00FF00
@@ -1626,26 +1627,45 @@ class DuoRolesCog(commands.Cog):
             except discord.HTTPException:
                 pass
 
+        refuse_embed = discord.Embed(
+            title=f"{E_CROSS} Duo Role Request Refused — {team_name}",
+            description=(
+                f"تم رفض طلب رول المشاركين الخاص بـ <@{leader_id}> في **{guild.name}**.\n\n"
+                f"**السبب (Why):**\n> {reason}\n\n"
+                f"{E_MENTION} يُرجى تصحيح المعلومات وإعادة الإرسال في <#{1578818582295613510}>."
+            ),
+            color=VIVID_RED,
+        )
+        refuse_embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
+        refuse_embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
+
         dm_sent = False
         if target_member is not None:
             try:
-                dm_embed = discord.Embed(
-                    title=f"{E_CROSS} Duo Role Request Refused — {team_name}",
-                    description=(
-                        f"Your Duo Role request in **{guild.name}** was refused.\n\n"
-                        f"**Why:** {reason}\n\n"
-                        f"Fix your details and submit again in <#{1578818582295613510}>."
-                    ),
-                    color=VIVID_RED,
-                )
-                await target_member.send(embed=dm_embed)
+                await target_member.send(embed=refuse_embed)
                 dm_sent = True
             except discord.HTTPException:
                 dm_sent = False
 
-        dm_note = " (DM sent)" if dm_sent else " (DM closed — visible in Check My Status)"
+        room_sent = False
+        notify_channel = guild.get_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
+        if notify_channel is None:
+            try:
+                fetched = await self.bot.fetch_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
+                notify_channel = fetched if isinstance(fetched, discord.TextChannel) else None
+            except discord.HTTPException:
+                notify_channel = None
+        if isinstance(notify_channel, discord.TextChannel):
+            try:
+                await notify_channel.send(content=f"<@{leader_id}>", embed=refuse_embed)
+                room_sent = True
+            except discord.HTTPException:
+                room_sent = False
+
+        dm_note = "DM ✅" if dm_sent else "DM ❌"
+        room_note = f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ✅" if room_sent else f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ❌"
         await interaction.followup.send(
-            f"{E_CROSS} **Refused** request for <@{leader_id}> (**{team_name}**){dm_note}.",
+            f"{E_CROSS} **Refused** request for <@{leader_id}> (**{team_name}**) • {dm_note} • {room_note}",
             ephemeral=True,
         )
 
