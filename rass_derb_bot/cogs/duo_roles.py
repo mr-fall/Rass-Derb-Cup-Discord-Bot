@@ -1639,14 +1639,6 @@ class DuoRolesCog(commands.Cog):
         refuse_embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
         refuse_embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
 
-        dm_sent = False
-        if target_member is not None:
-            try:
-                await target_member.send(embed=refuse_embed)
-                dm_sent = True
-            except discord.HTTPException:
-                dm_sent = False
-
         room_sent = False
         notify_channel = guild.get_channel(RDC_REFUSE_NOTIFY_CHANNEL_ID)
         if notify_channel is None:
@@ -1662,10 +1654,9 @@ class DuoRolesCog(commands.Cog):
             except discord.HTTPException:
                 room_sent = False
 
-        dm_note = "DM ✅" if dm_sent else "DM ❌"
         room_note = f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ✅" if room_sent else f"<#{RDC_REFUSE_NOTIFY_CHANNEL_ID}> ❌"
         await interaction.followup.send(
-            f"{E_CROSS} **Refused** request for <@{leader_id}> (**{team_name}**) • {dm_note} • {room_note}",
+            f"{E_CROSS} **Refused** request for <@{leader_id}> (**{team_name}**) • {room_note}",
             ephemeral=True,
         )
 
