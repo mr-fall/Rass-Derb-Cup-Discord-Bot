@@ -735,19 +735,32 @@ class DuoRolesCog(commands.Cog):
             )
             return
 
-        target = channel or interaction.channel
-        if not isinstance(target, discord.TextChannel):
-            await interaction.response.send_message("Choose a valid text channel.", ephemeral=True)
+        # Staff: if no separate channel specified, reply directly with the live /duo-list
+        if channel is None:
+            await interaction.response.send_message(
+                embed=embeds[0],
+                view=DuoListPaginationView(self, include_search=True),
+            )
+            msg = await interaction.original_response()
+            assert self.db is not None
+            await self.db.execute(
+                """
+                INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
+                VALUES (?, ?, ?, ?)
+                """,
+                (msg.id, interaction.guild.id, msg.channel.id, 0),
+            )
+            await self.db.commit()
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         assert self.db is not None
         try:
-            msg = await target.send(embed=embeds[0], view=DuoListPaginationView(self, include_search=True))
+            msg = await channel.send(embed=embeds[0], view=DuoListPaginationView(self, include_search=True))
         except discord.Forbidden:
             await interaction.followup.send(
-                f"❌ Missing permission to post in {target.mention}.",
+                f"❌ Missing permission to post in {channel.mention}.",
                 ephemeral=True,
             )
             return
@@ -757,15 +770,13 @@ class DuoRolesCog(commands.Cog):
             INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
             VALUES (?, ?, ?, ?)
             """,
-            (msg.id, interaction.guild.id, target.id, 0),
+            (msg.id, interaction.guild.id, channel.id, 0),
         )
         await self.db.commit()
-
-        await interaction.followup.send(
-            f"✅ Posted live `/duo-list` ({len(embeds)} page(s), {len(teams)} teams) in {target.mention}: {msg.jump_url}\n"
-            "*(Use ◀️ ▶️ to switch pages, My Team for players, Search Team for staff!)*",
-            ephemeral=True,
-        )
+        try:
+            await interaction.delete_original_response()
+        except discord.HTTPException:
+            pass
 
     @app_commands.command(
         name="re-check",
