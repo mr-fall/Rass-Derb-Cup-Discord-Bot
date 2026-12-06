@@ -604,6 +604,153 @@ class DuoRolesCog(commands.Cog):
             ephemeral=True,
         )
 
+    @app_commands.command(
+        name="re-check",
+        description="Re-check a Team Name, Leader Discord ID, and PUBG IDs against the database.",
+    )
+    @app_commands.describe(
+        team_name="Registered Team Name to verify.",
+        leader_id="Leader's Discord ID (or @mention).",
+        p1_id="Player 1 PUBG MOBILE ID.",
+        p2_id="Player 2 PUBG MOBILE ID.",
+    )
+    async def re_check(
+        self,
+        interaction: discord.Interaction,
+        team_name: app_commands.Range[str, 1, 100],
+        leader_id: app_commands.Range[str, 1, 32],
+        p1_id: app_commands.Range[str, 1, 32],
+        p2_id: app_commands.Range[str, 1, 32],
+    ) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Use this inside a server.", ephemeral=True)
+            return
+        if not is_rdc_staff(interaction.user):
+            await interaction.response.send_message(
+                "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
+                ephemeral=True,
+            )
+            return
+
+        clean_leader = "".join(ch for ch in leader_id if ch.isdigit())
+        if not clean_leader:
+            await interaction.response.send_message(
+                "<:Crossmark:1363627408804286605> Invalid Leader Discord ID.",
+                ephemeral=True,
+            )
+            return
+
+        leader_int = int(clean_leader)
+        clean_p1 = normalize_id(p1_id)
+        clean_p2 = normalize_id(p2_id)
+        guild = interaction.guild
+        assert self.db is not None
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        norm_name = normalize_team(team_name)
+        async with self.db.execute(
+            "SELECT * FROM rdc_registered_teams WHERE guild_id = ? AND team_name_norm = ?",
+            (guild.id, norm_name),
+        ) as cursor:
+            team_row = await cursor.fetchone()
+
+        verified = False
+        official_team = str(team_row["team_name"]) if team_row else team_name.strip()
+        reason = ""
+        if team_row is None:
+            reason = "Team Name not found in database."
+        elif {clean_p1, clean_p2} != {normalize_id(team_row["p1_id"]), normalize_id(team_row["p2_id"])}:
+            reason = "PUBG IDs P1/P2 do not match registered roster."
+        else:
+            verified = True
+
+        target_member = guild.get_member(leader_int)
+        if target_member is None:
+            try:
+                target_member = await guild.fetch_member(leader_int)
+            except discord.HTTPException:
+                target_member = None
+
+        role_status = "Skipped"
+        nick_status = "Skipped"
+        if verified and target_member is not None and team_row is not None:
+            role_status, nick_status = await self._assign_role_and_nick(
+                guild, target_member, official_team
+            )
+            await self.db.execute(
+                "UPDATE rdc_registered_teams SET leader_user_id = ?, claimed_at = datetime('now') WHERE id = ?",
+                (leader_int, int(team_row["id"])),
+            )
+            await self.db.commit()
+            await self.refresh_all_duo_lists(guild.id)
+
+        async with self.db.execute(
+            "SELECT logs_channel_id FROM rdc_settings WHERE guild_id = ?", (guild.id,)
+        ) as cursor:
+            srow = await cursor.fetchone()
+        logs_channel_id = int(srow["logs_channel_id"]) if srow and srow["logs_channel_id"] else None
+        if logs_channel_id is not None and target_member is not None:
+            await self._send_log(
+                guild=guild,
+                logs_channel_id=logs_channel_id,
+                member=target_member,
+                submitted_team=team_name.strip(),
+                official_team=official_team,
+                p1=clean_p1,
+                p2=clean_p2,
+                verified=verified,
+                failure_reason=reason,
+                role_status=role_status,
+                nick_status=nick_status,
+            )
+
+        if verified:
+            if target_member is None:
+                await interaction.followup.send(
+                    f"<:Crossmark:1363627408804286605> Team **{official_team}** matched, but member `<@{leader_int}>` was not found in this server.",
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(
+                    f"<:Checkmark:1363627300339450011> **Verified!** `{official_team}` assigned to <@{leader_int}> ({role_status}, {nick_status}) and `/duo-list` updated.",
+                    ephemeral=True,
+                )
+        else:
+            await interaction.followup.send(
+                f"<:Crossmark:1363627408804286605> **Not Verified:** {reason}",
+                ephemeral=True,
+            )
+
+    async def _assign_role_and_nick(
+        self, guild: discord.Guild, member: discord.Member, official_team: str
+    ) -> tuple[str, str]:
+        assert self.db is not None
+        async with self.db.execute(
+            "SELECT participant_role_id FROM rdc_settings WHERE guild_id = ?", (guild.id,)
+        ) as cursor:
+            srow = await cursor.fetchone()
+        role_id = int(srow["participant_role_id"]) if srow else RDC_PARTICIPANT_ROLE_ID
+
+        role_status = "Skipped"
+        role_obj = guild.get_role(role_id)
+        if role_obj is not None:
+            try:
+                await member.add_roles(role_obj, reason="Verified by RDC Staff")
+                role_status = f"Added <@&{role_id}>"
+            except discord.Forbidden:
+                role_status = f"Missing permission for <@&{role_id}>"
+        else:
+            role_status = f"Role `{role_id}` not found"
+
+        nick_status = "Skipped"
+        try:
+            await member.edit(nick=official_team[:32], reason="Verified by RDC Staff")
+            nick_status = f"Nick `{official_team[:32]}`"
+        except discord.Forbidden:
+            nick_status = "Could not change nick"
+        return role_status, nick_status
+
     async def process_role_request(
         self,
         *,
