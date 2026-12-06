@@ -205,14 +205,13 @@ def build_premium_upsell_embed(
         inline=False,
     )
     embed.add_field(
-        name="💳 How to Get Access",
+        name="💳 Access",
         value=(
-            f"Contact **MrFall** (<@{OWNER_USER_ID}>) to activate Premium for your server.\n"
-            f"**Your Server ID:** {guild_id_text}"
+            f"Contact <@{OWNER_USER_ID}> to activate Premium.\n"
+            f"**Server ID:** {guild_id_text}"
         ),
         inline=False,
     )
-    embed.set_footer(text="Developed By MrFall • All Rights Reserved")
     return embed
 
 

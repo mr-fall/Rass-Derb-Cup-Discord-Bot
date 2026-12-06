@@ -69,6 +69,23 @@ class PremiumAndEconomyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(top[0]["user_id"], 2002)
         self.assertEqual(top[1]["user_id"], 2001)
 
+    async def test_help_layout_view_free_vs_premium(self) -> None:
+        from rass_derb_bot.cogs.help import HelpLayoutView, _visible_module_keys
+
+        free_keys = _visible_module_keys(False)
+        self.assertNotIn("tournaments", free_keys)
+        self.assertNotIn("broadcasts", free_keys)
+        self.assertIn("economy", free_keys)
+
+        prem_keys = _visible_module_keys(True)
+        self.assertIn("tournaments", prem_keys)
+        self.assertIn("broadcasts", prem_keys)
+
+        v_free = HelpLayoutView(None, None, False, "overview")
+        v_prem = HelpLayoutView(None, None, True, "tournaments")
+        self.assertEqual(len(v_free.children), 1)
+        self.assertEqual(len(v_prem.children), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

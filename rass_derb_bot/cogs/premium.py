@@ -78,7 +78,6 @@ class PremiumCog(commands.Cog):
                 ),
                 inline=False,
             )
-            embed.set_footer(text="Developed By MrFall • All Rights Reserved")
             await interaction.response.send_message(embed=embed)
             return
 

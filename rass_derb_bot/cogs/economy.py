@@ -105,15 +105,13 @@ class EconomyCog(commands.Cog):
             inline=False,
         )
         embed.add_field(
-            name="📊 Lifetime Stats",
+            name="📊 Stats",
             value=(
                 f"Earned: **{int(profile['total_earned']):,}** • "
-                f"Spent: **{int(profile['total_spent']):,}** • "
-                f"Chat Cap: **{int(profile['chat_earned_today'])}/{CHAT_DAILY_CAP}** today"
+                f"Spent: **{int(profile['total_spent']):,}**"
             ),
             inline=False,
         )
-        embed.set_footer(text="Developed By MrFall • Stay active to earn Coins & XP")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(
@@ -123,7 +121,7 @@ class EconomyCog(commands.Cog):
     async def daily(self, interaction: discord.Interaction) -> None:
         if not _is_account_old_enough(interaction.user):
             await interaction.response.send_message(
-                f"🛡️ Anti-Abuse Protection: Your Discord account must be at least **{MIN_ACCOUNT_AGE_DAYS} days old** to claim `/daily`.",
+                f"❌ Your Discord account must be at least **{MIN_ACCOUNT_AGE_DAYS} days old** to claim `/daily`.",
                 ephemeral=True,
             )
             return
@@ -144,13 +142,12 @@ class EconomyCog(commands.Cog):
             title="🎁 Daily Reward Claimed!",
             description=(
                 f"You received **+{result['total_reward']:,} Coins**!\n"
-                f"• Base Reward: `{result['base']:,}`\n"
-                f"• Streak Bonus: `+{result['streak_bonus']:,}` (🔥 **Day {result['streak']}/7**)\n\n"
-                f"🪙 **New Balance:** `{result['balance']:,}` Coins"
+                f"• Base: `{result['base']:,}`\n"
+                f"• Streak: `+{result['streak_bonus']:,}` (🔥 **Day {result['streak']}/7**)\n\n"
+                f"🪙 **Balance:** `{result['balance']:,}` Coins"
             ),
             color=GOLD_COLOR,
         )
-        embed.set_footer(text="Developed By MrFall • Claim every 24h to keep your streak!")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(
@@ -172,7 +169,7 @@ class EconomyCog(commands.Cog):
             return
         if not _is_account_old_enough(interaction.user):
             await interaction.response.send_message(
-                f"🛡️ Anti-Abuse Protection: Your Discord account must be at least **{MIN_ACCOUNT_AGE_DAYS} days old** to transfer Coins.",
+                f"❌ Your Discord account must be at least **{MIN_ACCOUNT_AGE_DAYS} days old** to transfer Coins.",
                 ephemeral=True,
             )
             return
@@ -188,16 +185,14 @@ class EconomyCog(commands.Cog):
             return
 
         embed = discord.Embed(
-            title="💸 Coin Transfer Successful",
+            title="💸 Coin Transfer",
             description=(
-                f"{interaction.user.mention} sent **{result['received']:,} Coins** to {recipient.mention}!\n"
-                f"• Gross Sent: `{result['sent']:,}`\n"
-                f"• Tax (5%): `{result['tax']:,}`\n"
-                f"• Your Remaining Balance: `{result['sender_balance']:,}` Coins"
+                f"{interaction.user.mention} sent **{result['received']:,} Coins** to {recipient.mention}\n"
+                f"• Sent: `{result['sent']:,}` • Fee: `{result['tax']:,}`\n"
+                f"• Balance: `{result['sender_balance']:,}` Coins"
             ),
             color=BRAND_COLOR,
         )
-        embed.set_footer(text="Developed By MrFall • Anti-Inflation Economy")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(
@@ -247,7 +242,6 @@ class EconomyCog(commands.Cog):
             description="\n".join(lines),
             color=GOLD_COLOR,
         )
-        embed.set_footer(text="Developed By MrFall • Use /wallet & /daily")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(
