@@ -104,8 +104,16 @@ def _overview_body(guild: discord.Guild | None, is_premium: bool) -> str:
 
 
 class HelpCategorySelect(discord.ui.Select["HelpLayoutView"]):
-    def __init__(self, is_premium: bool, current: str = "overview") -> None:
+    def __init__(
+        self,
+        is_premium: bool,
+        current: str = "overview",
+        member_count: int | None = None,
+        online_count: int | None = None,
+    ) -> None:
         self.is_premium = is_premium
+        self.member_count = member_count
+        self.online_count = online_count
         options = [
             discord.SelectOption(
                 label="Overview",
@@ -140,6 +148,8 @@ class HelpCategorySelect(discord.ui.Select["HelpLayoutView"]):
             guild=interaction.guild,
             is_premium=self.is_premium,
             category=selected,
+            member_count=self.member_count,
+            online_count=self.online_count,
         )
         await interaction.response.edit_message(view=new_view)
 
@@ -151,16 +161,24 @@ class HelpLayoutView(discord.ui.LayoutView):
         guild: discord.Guild | None,
         is_premium: bool,
         category: str = "overview",
+        member_count: int | None = None,
+        online_count: int | None = None,
     ) -> None:
         super().__init__(timeout=300)
         bot_name = bot_user.name if bot_user else "RASS DERB CUP"
         accent = GOLD_COLOR if is_premium else BRAND_COLOR
         plan_tag = "Premium" if is_premium else "Free"
 
-        header_text = discord.ui.TextDisplay(
-            f"## {bot_name}\n"
-            f"PUBG MOBILE Esports • `{plan_tag}`"
-        )
+        header_lines = [
+            f"## {bot_name}",
+            f"PUBG MOBILE Esports • `{plan_tag}`",
+        ]
+        if member_count is not None:
+            header_lines.append(f"👥 Members: **{member_count:,}**")
+        if online_count is not None:
+            header_lines.append(f"🟢 Online: **{online_count:,}**")
+
+        header_text = discord.ui.TextDisplay("\n".join(header_lines))
         if bot_user and bot_user.display_avatar:
             header: discord.ui.Item = discord.ui.Section(
                 header_text,
@@ -179,7 +197,14 @@ class HelpLayoutView(discord.ui.LayoutView):
             discord.ui.Separator(),
             discord.ui.TextDisplay(body_str),
             discord.ui.Separator(),
-            discord.ui.ActionRow(HelpCategorySelect(is_premium=is_premium, current=category)),
+            discord.ui.ActionRow(
+                HelpCategorySelect(
+                    is_premium=is_premium,
+                    current=category,
+                    member_count=member_count,
+                    online_count=online_count,
+                )
+            ),
             accent_colour=accent,
         )
         self.add_item(container)
@@ -189,6 +214,22 @@ class HelpCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
+    async def _get_guild_counts(self, guild: discord.Guild | None) -> tuple[int | None, int | None]:
+        if guild is None:
+            return None, None
+        member_count: int | None = guild.member_count
+        online_count: int | None = None
+        try:
+            fetched = await self.bot.fetch_guild(guild.id, with_counts=True)
+            if fetched.approximate_member_count is not None:
+                member_count = fetched.approximate_member_count
+            if fetched.approximate_presence_count is not None:
+                online_count = fetched.approximate_presence_count
+        except Exception:
+            if self.bot.intents.presences:
+                online_count = sum(1 for m in guild.members if m.status != discord.Status.offline)
+        return member_count, online_count
+
     @app_commands.command(
         name="help",
         description="Browse available bot commands and modules.",
@@ -196,11 +237,14 @@ class HelpCog(commands.Cog):
     async def help(self, interaction: discord.Interaction) -> None:
         status = await get_guild_premium_status(interaction.guild.id if interaction.guild else None)
         is_premium = bool(status["active"])
+        member_count, online_count = await self._get_guild_counts(interaction.guild)
         view = HelpLayoutView(
             bot_user=self.bot.user,
             guild=interaction.guild,
             is_premium=is_premium,
             category="overview",
+            member_count=member_count,
+            online_count=online_count,
         )
         await interaction.response.send_message(view=view, ephemeral=True)
 
