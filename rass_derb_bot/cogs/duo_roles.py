@@ -388,11 +388,14 @@ class DuoListSearchModal(discord.ui.Modal, title="Search Registered Duo"):
 
 
 class DuoListPaginationView(discord.ui.View):
-    """Persistent 2-arrow pagination + Search Team buttons for /duo-list."""
+    """Persistent pagination + My Team + Admin-only Search Team buttons for /duo-list."""
 
-    def __init__(self, cog: DuoRolesCog) -> None:
+    def __init__(self, cog: DuoRolesCog, include_search: bool = True) -> None:
         super().__init__(timeout=None)
         self.cog = cog
+        self.include_search = include_search
+        if not include_search:
+            self.remove_item(self.search_btn)
 
     @discord.ui.button(
         emoji="◀️",
@@ -415,6 +418,17 @@ class DuoListPaginationView(discord.ui.View):
         await self.cog.handle_duo_list_page(interaction, delta=1)
 
     @discord.ui.button(
+        label="My Team",
+        emoji=discord.PartialEmoji.from_str(E_PUBGM_ESPORTS),
+        style=discord.ButtonStyle.success,
+        custom_id="rdc:duolist:my_team",
+    )
+    async def my_team_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self.cog.handle_check_my_status(interaction, include_ids=True)
+
+    @discord.ui.button(
         label="Search Team",
         emoji=discord.PartialEmoji.from_str(E_SEARCH),
         style=discord.ButtonStyle.primary,
@@ -423,6 +437,14 @@ class DuoListPaginationView(discord.ui.View):
     async def search_btn(
         self, interaction: discord.Interaction, button: discord.ui.Button[Any]
     ) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        if not is_rdc_staff(interaction.user):
+            await interaction.response.send_message(
+                f"{E_CROSS} **Admins/Staff only!** Use **My Team** to check your Duo status.",
+                ephemeral=True,
+            )
+            return
         await interaction.response.send_modal(DuoListSearchModal(self.cog))
 
 
@@ -687,9 +709,9 @@ class DuoRolesCog(commands.Cog):
 
     @app_commands.command(
         name="duo-list",
-        description="Post the live auto-updating Registered Duos List embed.",
+        description="View the Registered Duos List (check My Team or browse pages).",
     )
-    @app_commands.describe(channel="Channel to post the Duo List (defaults to current channel).")
+    @app_commands.describe(channel="Staff only: channel to post the live auto-updating Duo List.")
     async def duo_list(
         self,
         interaction: discord.Interaction,
@@ -698,13 +720,19 @@ class DuoRolesCog(commands.Cog):
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message("Use this inside a server.", ephemeral=True)
             return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
+            return
+
+        teams = await self._list_teams(interaction.guild.id)
+        embeds = build_duo_list_embeds(teams)
+
+        # Non-staff members get an ephemeral interactive Duo List (without Admin Search)
         if not is_rdc_staff(interaction.user):
             await interaction.response.send_message(
-                "❌ Only RDC Staff (`1570834520746360852`) can use this command.",
+                embed=embeds[0],
+                view=DuoListPaginationView(self, include_search=False),
                 ephemeral=True,
             )
-            return
-        if not await ensure_premium(interaction, "Duo Verification Suite"):
             return
 
         target = channel or interaction.channel
@@ -713,12 +741,10 @@ class DuoRolesCog(commands.Cog):
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        teams = await self._list_teams(interaction.guild.id)
-        embeds = build_duo_list_embeds(teams)
 
         assert self.db is not None
         try:
-            msg = await target.send(embed=embeds[0], view=DuoListPaginationView(self))
+            msg = await target.send(embed=embeds[0], view=DuoListPaginationView(self, include_search=True))
         except discord.Forbidden:
             await interaction.followup.send(
                 f"❌ Missing permission to post in {target.mention}.",
@@ -737,7 +763,7 @@ class DuoRolesCog(commands.Cog):
 
         await interaction.followup.send(
             f"✅ Posted live `/duo-list` ({len(embeds)} page(s), {len(teams)} teams) in {target.mention}: {msg.jump_url}\n"
-            "*(Use the ◀️ ▶️ buttons to switch pages — auto-updates whenever a Team Leader is verified!)*",
+            "*(Use ◀️ ▶️ to switch pages, My Team for players, Search Team for staff!)*",
             ephemeral=True,
         )
 
@@ -1802,8 +1828,10 @@ class DuoRolesCog(commands.Cog):
             ephemeral=True,
         )
 
-    async def handle_check_my_status(self, interaction: discord.Interaction) -> None:
-        """Ephemeral status check for players clicking 'Check My Status' on the announcement."""
+    async def handle_check_my_status(
+        self, interaction: discord.Interaction, include_ids: bool = False
+    ) -> None:
+        """Ephemeral status check for players clicking 'Check My Status' or 'My Team'."""
         if interaction.guild is None or self.db is None:
             await interaction.response.send_message(
                 f"{E_CROSS} Use this inside the server.",
@@ -1834,6 +1862,16 @@ class DuoRolesCog(commands.Cog):
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
+        request_view = discord.ui.View(timeout=120)
+        request_view.add_item(
+            discord.ui.Button(
+                label="Duo Role Request",
+                style=discord.ButtonStyle.link,
+                emoji=discord.PartialEmoji.from_str(E_RED_VERIFY),
+                url=RDC_REQUEST_CHANNEL_URL,
+            )
+        )
+
         # 2. Check latest submission in rdc_role_requests
         async with self.db.execute(
             """
@@ -1849,44 +1887,49 @@ class DuoRolesCog(commands.Cog):
 
         if req is None:
             embed = discord.Embed(
-                title=f"{E_MENTION} Not Requested Yet",
+                title=f"{E_MENTION} Not Registered / Not Requested Yet",
                 description=(
-                    "You haven't submitted a Duo Role Request yet.\n"
-                    f"Click **Request Your Role** or go to <#{1578818582295613510}> to claim your team!"
+                    "You haven't verified your Duo yet.\n"
+                    f"Click **Duo Role Request** below to go to <#{1578818582295613510}> and claim your team!"
                 ),
                 color=BRAND_COLOR,
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(embed=embed, view=request_view, ephemeral=True)
             return
 
+        ids_block = f"\n• **P1 ID:** `{req['p1_id']}`\n• **P2 ID:** `{req['p2_id']}`" if include_ids else ""
         req_status = str(req["status"] or ("approved" if req["verified"] else "pending"))
         if req_status == "approved" or req["verified"]:
             embed = discord.Embed(
                 title=f"{E_CHECK} Validated — {req['team_name']}",
-                description="Your Duo Role Request has been **validated** by staff!",
+                description=f"Your Duo Role Request has been **validated** by staff!{ids_block}",
                 color=VIVID_GREEN,
             )
-        elif req_status == "refused":
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+        if req_status == "refused":
             why = str(req["refuse_reason"] or "Incorrect or incomplete team details.")
             embed = discord.Embed(
                 title=f"{E_CROSS} Refused — {req['team_name']}",
                 description=(
-                    f"Your request was **refused** by staff.\n\n"
+                    f"Your request was **refused**.{ids_block}\n\n"
                     f"**Why:** {why}\n\n"
-                    f"Please fix your info and submit again in <#{1578818582295613510}>."
+                    f"Click **Duo Role Request** below to fix your info in <#{1578818582295613510}>."
                 ),
                 color=VIVID_RED,
             )
-        else:
-            embed = discord.Embed(
-                title=f"{E_LOADING} Check Soon — {req['team_name']}",
-                description=(
-                    "Your Duo Role Request is currently **pending staff review**.\n"
-                    "Check back soon using this button!"
-                ),
-                color=BRAND_COLOR,
-            )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(embed=embed, view=request_view, ephemeral=True)
+            return
+
+        embed = discord.Embed(
+            title=f"{E_LOADING} Check Soon — {req['team_name']}",
+            description=(
+                f"Your Duo Role Request is currently **pending staff review**.{ids_block}\n"
+                "Check back soon!"
+            ),
+            color=BRAND_COLOR,
+        )
+        await interaction.response.send_message(embed=embed, view=request_view, ephemeral=True)
 
     @app_commands.command(
         name="duo-announce",
@@ -1961,27 +2004,41 @@ class DuoRolesCog(commands.Cog):
         teams = await self._list_teams(interaction.guild.id)
         embeds = build_duo_list_embeds(teams)
         total_pages = len(embeds)
+        is_ephemeral = bool(interaction.message.flags.ephemeral)
 
-        async with self.db.execute(
-            "SELECT page_index FROM rdc_duo_list_messages WHERE message_id = ?",
-            (interaction.message.id,),
-        ) as cursor:
-            row = await cursor.fetchone()
+        current_idx = 0
+        if not is_ephemeral:
+            async with self.db.execute(
+                "SELECT page_index FROM rdc_duo_list_messages WHERE message_id = ?",
+                (interaction.message.id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if row and row["page_index"] is not None:
+                current_idx = int(row["page_index"])
+        elif interaction.message.embeds:
+            footer_text = interaction.message.embeds[0].footer.text or ""
+            if "Page " in footer_text:
+                try:
+                    page_part = footer_text.split("Page ")[-1].split("/")[0].strip()
+                    current_idx = max(0, int(page_part) - 1)
+                except ValueError:
+                    current_idx = 0
 
-        current_idx = int(row["page_index"]) if row and row["page_index"] is not None else 0
         new_idx = (current_idx + delta) % total_pages
 
-        await self.db.execute(
-            """
-            INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
-            VALUES (?, ?, ?, ?)
-            """,
-            (interaction.message.id, interaction.guild.id, interaction.channel_id or 0, new_idx),
-        )
-        await self.db.commit()
+        if not is_ephemeral:
+            await self.db.execute(
+                """
+                INSERT OR REPLACE INTO rdc_duo_list_messages (message_id, guild_id, channel_id, page_index)
+                VALUES (?, ?, ?, ?)
+                """,
+                (interaction.message.id, interaction.guild.id, interaction.channel_id or 0, new_idx),
+            )
+            await self.db.commit()
+
         await interaction.response.edit_message(
             embed=embeds[new_idx],
-            view=DuoListPaginationView(self),
+            view=DuoListPaginationView(self, include_search=not is_ephemeral),
         )
 
     async def handle_duo_list_search(self, interaction: discord.Interaction, query: str) -> None:
