@@ -369,8 +369,26 @@ class DuoAnnounceView(discord.ui.View):
         await self.cog.handle_check_my_status(interaction)
 
 
+class DuoListSearchModal(discord.ui.Modal, title="Search Registered Duo"):
+    """Modal allowing anyone to search a team by Team Name or PUBG ID."""
+
+    query = discord.ui.TextInput(
+        label="Team Name or PUBG ID",
+        placeholder="e.g., VORAX or 5324581172",
+        required=True,
+        max_length=100,
+    )
+
+    def __init__(self, cog: DuoRolesCog) -> None:
+        super().__init__()
+        self.cog = cog
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.cog.handle_duo_list_search(interaction, self.query.value.strip())
+
+
 class DuoListPaginationView(discord.ui.View):
-    """Persistent 2-arrow pagination buttons for /duo-list."""
+    """Persistent 2-arrow pagination + Search Team buttons for /duo-list."""
 
     def __init__(self, cog: DuoRolesCog) -> None:
         super().__init__(timeout=None)
@@ -395,6 +413,17 @@ class DuoListPaginationView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button[Any]
     ) -> None:
         await self.cog.handle_duo_list_page(interaction, delta=1)
+
+    @discord.ui.button(
+        label="Search Team",
+        emoji=discord.PartialEmoji.from_str(E_SEARCH),
+        style=discord.ButtonStyle.primary,
+        custom_id="rdc:duolist:search",
+    )
+    async def search_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await interaction.response.send_modal(DuoListSearchModal(self.cog))
 
 
 class DuoRolesCog(commands.Cog):
@@ -1954,6 +1983,56 @@ class DuoRolesCog(commands.Cog):
             embed=embeds[new_idx],
             view=DuoListPaginationView(self),
         )
+
+    async def handle_duo_list_search(self, interaction: discord.Interaction, query: str) -> None:
+        """Search registered Duos by Team Name or PUBG ID and reply ephemerally."""
+        if interaction.guild is None or self.db is None:
+            await interaction.response.send_message("Use this inside a server.", ephemeral=True)
+            return
+
+        q = query.strip()
+        like_pat = f"%{q}%"
+        norm_like = f"%{normalize_team(q)}%"
+        async with self.db.execute(
+            """
+            SELECT team_name, p1_id, p2_id, leader_user_id
+            FROM rdc_registered_teams
+            WHERE guild_id = ?
+              AND (team_name_norm LIKE ? OR p1_id LIKE ? OR p2_id LIKE ?)
+            ORDER BY id ASC
+            LIMIT 10
+            """,
+            (interaction.guild.id, norm_like, like_pat, like_pat),
+        ) as cursor:
+            rows = await cursor.fetchall()
+
+        if not rows:
+            await interaction.response.send_message(
+                f"{E_CROSS} No registered team found matching **`{q}`**.",
+                ephemeral=True,
+            )
+            return
+
+        lines: list[str] = []
+        for r in rows:
+            leader_id = r["leader_user_id"]
+            if leader_id:
+                status = f"{E_CHECK} **Verified** — <@{leader_id}> (`{leader_id}`)"
+            else:
+                status = f"{E_LOADING} **Not Verified Yet** (`Aucun`)"
+            lines.append(
+                f"**{r['team_name']}**\n"
+                f"• Status: {status}\n"
+                f"• P1: `{r['p1_id']}` • P2: `{r['p2_id']}`"
+            )
+
+        embed = discord.Embed(
+            title=f"{E_SEARCH} Search Results for `{q}`",
+            description="\n\n".join(lines),
+            color=BRAND_COLOR,
+        )
+        embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _list_teams(self, guild_id: int) -> list[dict[str, Any]]:
         assert self.db is not None
