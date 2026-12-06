@@ -1,5 +1,7 @@
 # Rass Derb Cup Discord Bot
 
+**Developed By MrFall** — Copyright © 2026 MrFall. All Rights Reserved.
+
 Modular `discord.py` bot foundation for the Rass Derb Cup and Esports PUBG
 MOBILE MEA community. The first feature is an admin-only `/embed` command for
 posting validated custom JSON messages.

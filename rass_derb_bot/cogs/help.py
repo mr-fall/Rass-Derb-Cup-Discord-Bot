@@ -10,7 +10,7 @@ DEFAULT_HELP_BANNER = "https://cdn.discordapp.com/attachments/157083739519097658
 
 CATEGORY_COMMANDS = {
     "forms": ["embed", "podcast", "podcast-stop", "reminder", "reminder-update", "duo-setup", "duo-import", "duo-add", "duo-list", "duo-unclaim", "re-check", "form-section", "form-question", "setup-form", "button-form", "edit-form"],
-    "information": ["help", "ping"],
+    "information": ["help", "ping", "credits"],
     "settings": ["setup-form", "edit-form"],
 }
 

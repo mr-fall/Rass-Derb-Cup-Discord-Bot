@@ -27,6 +27,23 @@ class MentionPingCog(commands.Cog):
         embed.set_footer(text="Rass Derb Cup • Esports PUBG MOBILE MEA")
         await interaction.response.send_message(embed=embed)
 
+    @app_commands.command(name="credits", description="View bot developer credits and copyright information.")
+    async def credits(self, interaction: discord.Interaction) -> None:
+        """Slash command to display developer credits and copyright."""
+        embed = discord.Embed(
+            title="🛡️ Rass Derb Cup Bot — Credits",
+            description=(
+                "**Developed By MrFall**\n"
+                "Official tournament management bot for **PUBG MOBILE FLASH: Rass Derb Cup • Esports PUBG MOBILE MEA**.\n\n"
+                "© 2026 **MrFall**. All Rights Reserved."
+            ),
+            color=discord.Color.from_rgb(46, 134, 222),
+        )
+        if self.bot.user and self.bot.user.display_avatar:
+            embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        embed.set_footer(text="Developed By MrFall • All Rights Reserved")
+        await interaction.response.send_message(embed=embed)
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
         """Professional response when the bot is mentioned."""
