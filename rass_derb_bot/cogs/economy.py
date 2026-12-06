@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.emojis import E_CHECK, E_CROSS, E_EVENTS, E_TROPHY
 from rass_derb_bot.services.economy import (
     CHAT_DAILY_CAP,
     CHAT_MIN_LENGTH,
@@ -92,20 +93,20 @@ class EconomyCog(commands.Cog):
         bar = _progress_bar(xp, needed)
 
         embed = discord.Embed(
-            title=f"💰 {target.display_name}'s Wallet",
+            title=f"{E_TROPHY} {target.display_name}'s Wallet",
             color=GOLD_COLOR,
         )
         embed.set_thumbnail(url=target.display_avatar.url)
-        embed.add_field(name="🪙 Balance", value=f"**{int(profile['balance']):,}** Coins", inline=True)
-        embed.add_field(name="🏆 Global Rank", value=f"**#{profile['rank']}**", inline=True)
-        embed.add_field(name="🔥 Daily Streak", value=f"**{int(profile['daily_streak'])}** day(s)", inline=True)
+        embed.add_field(name="Balance", value=f"**{int(profile['balance']):,}** Coins", inline=True)
+        embed.add_field(name="Global Rank", value=f"**#{profile['rank']}**", inline=True)
+        embed.add_field(name="Daily Streak", value=f"**{int(profile['daily_streak'])}** day(s)", inline=True)
         embed.add_field(
-            name=f"⭐ Level {level}",
+            name=f"Level {level}",
             value=f"{bar} `{xp}/{needed} XP`",
             inline=False,
         )
         embed.add_field(
-            name="📊 Stats",
+            name="Stats",
             value=(
                 f"Earned: **{int(profile['total_earned']):,}** • "
                 f"Spent: **{int(profile['total_spent']):,}**"
@@ -139,12 +140,12 @@ class EconomyCog(commands.Cog):
             return
 
         embed = discord.Embed(
-            title="🎁 Daily Reward Claimed!",
+            title=f"{E_EVENTS} Daily Reward Claimed!",
             description=(
                 f"You received **+{result['total_reward']:,} Coins**!\n"
                 f"• Base: `{result['base']:,}`\n"
-                f"• Streak: `+{result['streak_bonus']:,}` (🔥 **Day {result['streak']}/7**)\n\n"
-                f"🪙 **Balance:** `{result['balance']:,}` Coins"
+                f"• Streak: `+{result['streak_bonus']:,}` (**Day {result['streak']}/7**)\n\n"
+                f"{E_TROPHY} **Balance:** `{result['balance']:,}` Coins"
             ),
             color=GOLD_COLOR,
         )
@@ -185,7 +186,7 @@ class EconomyCog(commands.Cog):
             return
 
         embed = discord.Embed(
-            title="💸 Coin Transfer",
+            title=f"{E_CHECK} Coin Transfer",
             description=(
                 f"{interaction.user.mention} sent **{result['received']:,} Coins** to {recipient.mention}\n"
                 f"• Sent: `{result['sent']:,}` • Fee: `{result['tax']:,}`\n"
@@ -212,14 +213,14 @@ class EconomyCog(commands.Cog):
         scope: str = "server",
     ) -> None:
         member_ids: set[int] | None = None
-        title = "🏆 Global Coins Leaderboard"
+        title = f"{E_TROPHY} Global Coins Leaderboard"
         if scope == "server" and interaction.guild is not None:
             member_ids = {m.id for m in interaction.guild.members if not m.bot}
             if len(member_ids) <= 1:
                 member_ids = None
-                title = f"🏆 Coins Leaderboard — {interaction.guild.name}"
+                title = f"{E_TROPHY} Coins Leaderboard — {interaction.guild.name}"
             else:
-                title = f"🏆 {interaction.guild.name} — Top Coins"
+                title = f"{E_TROPHY} {interaction.guild.name} — Top Coins"
 
         rows = await get_leaderboard(limit=10, member_ids=member_ids)
         if not rows:
@@ -229,12 +230,12 @@ class EconomyCog(commands.Cog):
             )
             return
 
-        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        medals = {1: E_TROPHY, 2: "`#2`", 3: "`#3`"}
         lines = []
         for idx, row in enumerate(rows, start=1):
             badge = medals.get(idx, f"`#{idx}`")
             lines.append(
-                f"{badge} <@{row['user_id']}> — **{int(row['balance']):,}** 🪙 • Lv.{int(row['level'])}"
+                f"{badge} <@{row['user_id']}> — **{int(row['balance']):,}** Coins • Lv.{int(row['level'])}"
             )
 
         embed = discord.Embed(

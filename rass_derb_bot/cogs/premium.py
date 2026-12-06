@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.emojis import E_CHECK, E_TROPHY
 from rass_derb_bot.services.premium import (
     GOLD_COLOR,
     OFFICIAL_PREMIUM_GUILDS,
@@ -60,7 +61,7 @@ class PremiumCog(commands.Cog):
         status = await get_guild_premium_status(interaction.guild.id)
         if status["active"]:
             embed = discord.Embed(
-                title="👑 RDC Esports Premium — Active",
+                title=f"{E_TROPHY} RDC Esports Premium — Active",
                 description=(
                     f"**Server:** {interaction.guild.name} (`{interaction.guild.id}`)\n"
                     f"**Plan:** `{status['plan']}`\n"
@@ -69,7 +70,7 @@ class PremiumCog(commands.Cog):
                 color=GOLD_COLOR,
             )
             embed.add_field(
-                name="✅ Unlocked Features",
+                name=f"{E_CHECK} Unlocked Features",
                 value=(
                     "• Full Duo/Squad Verification (`/duo-setup`, `/duo-import`, `/duo-list`, `/re-check`, `/duo-unclaim`)\n"
                     "• Smart Mass DM Broadcasts (`/podcast`, `/podcast-stop`)\n"

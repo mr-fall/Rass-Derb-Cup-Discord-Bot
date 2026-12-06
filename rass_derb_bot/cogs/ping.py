@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.emojis import E_CHECK, E_PUBGM_ESPORTS
 from rass_derb_bot.services.ping import format_ping
 
 
@@ -20,8 +21,8 @@ class MentionPingCog(commands.Cog):
         """Slash command to check bot latency."""
         latency_ms = max(0, round(self.bot.latency * 1000))
         embed = discord.Embed(
-            title="🏓 Pong!",
-            description=f"**Latency:** `{latency_ms} ms`\n**Status:** `Operational` 🟢",
+            title=f"{E_PUBGM_ESPORTS} Pong!",
+            description=f"**Latency:** `{latency_ms} ms`\n**Status:** Operational {E_CHECK}",
             color=discord.Color.from_rgb(46, 134, 222),
         )
         embed.set_footer(text="Rass Derb Cup • Esports PUBG MOBILE MEA")
@@ -31,7 +32,7 @@ class MentionPingCog(commands.Cog):
     async def credits(self, interaction: discord.Interaction) -> None:
         """Slash command to display developer credits and copyright."""
         embed = discord.Embed(
-            title="🛡️ Rass Derb Cup Bot — Credits",
+            title=f"{E_PUBGM_ESPORTS} Rass Derb Cup Bot — Credits",
             description=(
                 "**Developed By MrFall**\n"
                 "Official tournament management bot for **PUBG MOBILE FLASH: Rass Derb Cup • Esports PUBG MOBILE MEA**.\n\n"

@@ -9,6 +9,14 @@ from typing import Any
 import aiosqlite
 import discord
 
+from rass_derb_bot.emojis import (
+    E_BATTLE_ROYALE,
+    E_CROSS,
+    E_MENTION,
+    E_PUBGM_ESPORTS,
+    E_TROPHY,
+)
+
 OWNER_USER_ID = 922592319826427955
 OFFICIAL_PREMIUM_GUILDS: frozenset[int] = frozenset(
     {
@@ -170,13 +178,13 @@ def build_premium_upsell_embed(
     """Build a polished embed explaining Premium features and how to contact MrFall."""
     guild_id_text = f"`{guild.id}`" if guild else "`Unknown`"
     if feature_name:
-        title = f"🔒 Premium Required — {feature_name}"
+        title = f"{E_CROSS} Premium Required — {feature_name}"
         intro = (
             f"**{feature_name}** is locked on this server.\n"
             "Upgrade to **RDC Esports Premium** to unlock the full tournament & community suite."
         )
     else:
-        title = "👑 Rass Derb Cup • Esports Premium"
+        title = f"{E_TROPHY} Rass Derb Cup • Esports Premium"
         intro = (
             "Unlock the complete **PUBG MOBILE Esports** management toolkit built for "
             "tournament organizers, scrim hosts, and active communities."
@@ -188,7 +196,7 @@ def build_premium_upsell_embed(
         color=GOLD_COLOR,
     )
     embed.add_field(
-        name="🏆 Tournament & Roster Suite",
+        name=f"{E_BATTLE_ROYALE} Tournament & Roster Suite",
         value=(
             "• `/duo-setup`, `/duo-import`, `/duo-add` — Bulk CSV verification & auto-roles\n"
             "• `/duo-list` — Live auto-updating team verification tracker\n"
@@ -197,7 +205,7 @@ def build_premium_upsell_embed(
         inline=False,
     )
     embed.add_field(
-        name="📢 Smart Mass Broadcasts",
+        name=f"{E_MENTION} Smart Mass Broadcasts",
         value=(
             "• `/podcast` & `/podcast-stop` — Role DM broadcasts with live reaction tracking\n"
             "• `/reminder` & `/reminder-update` — Tournament reminders with skip-already-sent"
@@ -205,7 +213,7 @@ def build_premium_upsell_embed(
         inline=False,
     )
     embed.add_field(
-        name="💳 Access",
+        name=f"{E_PUBGM_ESPORTS} Access",
         value=(
             f"Contact <@{OWNER_USER_ID}> to activate Premium.\n"
             f"**Server ID:** {guild_id_text}"

@@ -6,16 +6,24 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.emojis import (
+    E_BATTLE_ROYALE,
+    E_CHECK,
+    E_EVENTS,
+    E_MENTION,
+    E_PUBGM_ESPORTS,
+    E_TROPHY,
+)
 from rass_derb_bot.services.premium import BRAND_COLOR, GOLD_COLOR, get_guild_premium_status
 
 MODULES: dict[str, dict[str, object]] = {
     "forms": {
         "label": "Embeds & Forms",
-        "emoji": "📝",
+        "emoji": E_EVENTS,
         "desc": "Announcements and custom registration forms.",
         "premium": False,
         "body": (
-            "### 📝 Embeds & Forms\n"
+            f"### {E_EVENTS} Embeds & Forms\n"
             "`/embed` — Post a custom JSON embed\n"
             "`/form-section` — Create a form section\n"
             "`/form-question` — Add a question field\n"
@@ -26,11 +34,11 @@ MODULES: dict[str, dict[str, object]] = {
     },
     "economy": {
         "label": "Economy",
-        "emoji": "🪙",
+        "emoji": E_TROPHY,
         "desc": "Wallet, daily rewards, transfers & rankings.",
         "premium": False,
         "body": (
-            "### 🪙 Economy\n"
+            f"### {E_TROPHY} Economy\n"
             "`/wallet` — Check balance, level & streak\n"
             "`/daily` — Claim your daily coins\n"
             "`/transfer` — Send coins to a member\n"
@@ -39,11 +47,11 @@ MODULES: dict[str, dict[str, object]] = {
     },
     "tournaments": {
         "label": "Tournaments",
-        "emoji": "🏆",
+        "emoji": E_BATTLE_ROYALE,
         "desc": "Team verification, CSV import & live roster.",
         "premium": True,
         "body": (
-            "### 🏆 Tournaments\n"
+            f"### {E_BATTLE_ROYALE} Tournaments\n"
             "`/duo-setup` — Configure logs & role request panel\n"
             "`/duo-import` — Bulk import teams via CSV\n"
             "`/duo-add` — Add or update a single team\n"
@@ -54,11 +62,11 @@ MODULES: dict[str, dict[str, object]] = {
     },
     "broadcasts": {
         "label": "Broadcasts",
-        "emoji": "📢",
+        "emoji": E_MENTION,
         "desc": "Role DM broadcasts and tournament reminders.",
         "premium": True,
         "body": (
-            "### 📢 Broadcasts\n"
+            f"### {E_MENTION} Broadcasts\n"
             "`/podcast` — Send role DM broadcast with tracking\n"
             "`/podcast-stop` — Stop an active DM broadcast\n"
             "`/reminder` — Send tournament closing reminder\n"
@@ -67,11 +75,11 @@ MODULES: dict[str, dict[str, object]] = {
     },
     "utility": {
         "label": "Utility",
-        "emoji": "⚙️",
+        "emoji": E_PUBGM_ESPORTS,
         "desc": "Status, latency, premium & credits.",
         "premium": False,
         "body": (
-            "### ⚙️ Utility\n"
+            f"### {E_PUBGM_ESPORTS} Utility\n"
             "`/help` — Command directory\n"
             "`/ping` — Bot latency\n"
             "`/premium` — Server plan status\n"
@@ -119,7 +127,7 @@ class HelpCategorySelect(discord.ui.Select["HelpLayoutView"]):
                 label="Overview",
                 value="overview",
                 description="All available modules",
-                emoji="🏠",
+                emoji=discord.PartialEmoji.from_str(E_PUBGM_ESPORTS),
                 default=(current == "overview"),
             )
         ]
@@ -130,7 +138,7 @@ class HelpCategorySelect(discord.ui.Select["HelpLayoutView"]):
                     label=str(cfg["label"]),
                     value=key,
                     description=str(cfg["desc"]),
-                    emoji=str(cfg["emoji"]),
+                    emoji=discord.PartialEmoji.from_str(str(cfg["emoji"])),
                     default=(current == key),
                 )
             )
@@ -170,13 +178,13 @@ class HelpLayoutView(discord.ui.LayoutView):
         plan_tag = "Premium" if is_premium else "Free"
 
         header_lines = [
-            f"## {bot_name}",
+            f"## {E_PUBGM_ESPORTS} {bot_name}",
             f"PUBG MOBILE Esports • `{plan_tag}`",
         ]
         if member_count is not None:
-            header_lines.append(f"👥 Members: **{member_count:,}**")
+            header_lines.append(f"{E_BATTLE_ROYALE} Members: **{member_count:,}**")
         if online_count is not None:
-            header_lines.append(f"🟢 Online: **{online_count:,}**")
+            header_lines.append(f"{E_CHECK} Online: **{online_count:,}**")
 
         header_text = discord.ui.TextDisplay("\n".join(header_lines))
         if bot_user and bot_user.display_avatar:
