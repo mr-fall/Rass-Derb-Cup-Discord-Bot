@@ -143,19 +143,11 @@ def build_duo_list_embeds(teams: list[dict[str, Any]]) -> list[discord.Embed]:
         status_icon = "<:Checkmark:1363627300339450011>" if leader_id else "<a:Loading:1363940655528935504>"
         lines.append(f"`{idx:02d}.` {status_icon} **{team['team_name']}** - {leader_display}")
 
-    # Chunk lines cleanly under Discord's 4096-char description limit
-    chunks: list[list[str]] = []
-    current_chunk: list[str] = []
-    current_len = 0
-    for line in lines:
-        if current_len + len(line) + 1 > 3400 and current_chunk:
-            chunks.append(current_chunk)
-            current_chunk = []
-            current_len = 0
-        current_chunk.append(line)
-        current_len += len(line) + 1
-    if current_chunk:
-        chunks.append(current_chunk)
+    # Chunk lines to 30 teams per page for compact, clean readability
+    page_size = 30
+    chunks: list[list[str]] = [
+        lines[i : i + page_size] for i in range(0, len(lines), page_size)
+    ]
 
     embeds: list[discord.Embed] = []
     for page_idx, chunk in enumerate(chunks, start=1):
