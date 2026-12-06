@@ -86,6 +86,39 @@ class PremiumAndEconomyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(v_free.children), 1)
         self.assertEqual(len(v_prem.children), 1)
 
+    async def test_duo_cross_team_diagnostics(self) -> None:
+        from unittest.mock import MagicMock
+        from rass_derb_bot.cogs.duo_roles import DuoRolesCog
+
+        cog = DuoRolesCog(MagicMock(), db_path="rass_derb.db")
+        await cog.cog_load()
+        try:
+            assert cog.db is not None
+            await cog.db.execute(
+                "INSERT INTO rdc_registered_teams (guild_id, team_name, team_name_norm, p1_id, p2_id) VALUES (?, ?, ?, ?, ?)",
+                (1, "Team Alpha", "team alpha", "5111111111", "5222222222"),
+            )
+            await cog.db.execute(
+                "INSERT INTO rdc_registered_teams (guild_id, team_name, team_name_norm, p1_id, p2_id) VALUES (?, ?, ?, ?, ?)",
+                (1, "Team Beta", "team beta", "5333333333", "5444444444"),
+            )
+            await cog.db.commit()
+
+            diag = await cog._diagnose_submission(
+                guild_id=1,
+                submitted_team="Team Alpha",
+                leader_id=999,
+                p1="5111111111",
+                p2="5333333333",
+                team_row={"team_name": "Team Alpha", "p1_id": "5111111111", "p2_id": "5222222222", "leader_user_id": None},
+                leader_exists=True,
+            )
+            self.assertIn("PUBG ID P1:** Matched", diag)
+            self.assertIn("PUBG ID P2:** Not Matched", diag)
+            self.assertIn("Found in: **Team Beta**", diag)
+        finally:
+            await cog.cog_unload()
+
 
 if __name__ == "__main__":
     unittest.main()

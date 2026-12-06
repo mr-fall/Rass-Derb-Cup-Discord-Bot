@@ -56,6 +56,7 @@ MODULES: dict[str, dict[str, object]] = {
         "body": (
             f"### {E_TROPHY} Tournaments\n"
             "`/duo-setup` — Configure logs & role request panel\n"
+            "`/duo-announce` — Post teaser announcement with status button\n"
             "`/duo-import` — Bulk import teams via CSV\n"
             "`/duo-add` — Add or update a single team\n"
             "`/duo-list` — Post live auto-updating roster\n"

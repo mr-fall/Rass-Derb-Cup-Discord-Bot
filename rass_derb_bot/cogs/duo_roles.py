@@ -14,6 +14,18 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from rass_derb_bot.emojis import (
+    E_BATTLE_ROYALE,
+    E_CHECK,
+    E_CROSS,
+    E_LOADING,
+    E_MENTION,
+    E_PUBGM_ESPORTS,
+    E_RULES,
+    E_SEARCH,
+    E_TROPHY,
+    E_VERIFY,
+)
 from rass_derb_bot.services.premium import ensure_premium
 
 if TYPE_CHECKING:
@@ -29,6 +41,9 @@ BRAND_COLOR = 44799  # #00AEFF
 TARBOUCH_THUMBNAIL = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315153351844100/tarbouch-CX9vNw5B.png?ex=6b13acd8&is=6b125b58&hm=5a7837b05a078a6c1cea503daf7a928235597886d0d1085f58021d3bf3669139&"
 MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417416254722139/image.png?ex=6b136356&is=6b1211d6&hm=04cbf9e937a7b23eff3fc3dc899380865411eee93e9a274bc40b1641d349ba13&"
 LOGS_BANNER = "https://media.discordapp.net/attachments/1572954164353568959/1578815318892093523/form-banner.png?ex=6b1591d8&is=6b144058&hm=2d39ba30488591981bf0408af90b652eef46cdd8f67adaa528ede15d77cde422&format=webp&quality=lossless"
+
+RDC_REQUEST_CHANNEL_URL = "https://discord.com/channels/1337374824862842890/1578818582295613510"
+TEASER_BLUR_PATH = Path("rass_derb_bot/assets/duo_teaser_blur.jpg")
 
 VIVID_GREEN = 0x00FF00
 VIVID_RED = 0xFF0000
@@ -263,6 +278,30 @@ class DuoLogEditModal(discord.ui.Modal, title="Edit & Re-Check Duo Request"):
         )
 
 
+class RdcRefuseModal(discord.ui.Modal, title="Refuse Duo Role Request"):
+    """Modal prompting staff for the refusal reason (Why?)."""
+
+    reason = discord.ui.TextInput(
+        label="Why? (Reason for Refusal)",
+        placeholder="e.g., PUBG ID P2 is wrong / Team name not found...",
+        style=discord.TextStyle.paragraph,
+        required=True,
+        max_length=400,
+    )
+
+    def __init__(self, cog: DuoRolesCog, log_message_id: int) -> None:
+        super().__init__()
+        self.cog = cog
+        self.log_message_id = log_message_id
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.cog.handle_log_refuse(
+            interaction=interaction,
+            log_message_id=self.log_message_id,
+            reason=self.reason.value.strip(),
+        )
+
+
 class DuoLogActionView(discord.ui.View):
     """Persistent staff action buttons attached to every #flash｜rdc-logs report."""
 
@@ -273,7 +312,7 @@ class DuoLogActionView(discord.ui.View):
     @discord.ui.button(
         label="Edit",
         style=discord.ButtonStyle.secondary,
-        emoji="✏️",
+        emoji=discord.PartialEmoji.from_str(E_RULES),
         custom_id="rdc:log:edit",
     )
     async def edit_btn(
@@ -284,7 +323,7 @@ class DuoLogActionView(discord.ui.View):
     @discord.ui.button(
         label="Re-Check",
         style=discord.ButtonStyle.primary,
-        emoji="🔄",
+        emoji=discord.PartialEmoji.from_str(E_LOADING),
         custom_id="rdc:log:recheck",
     )
     async def recheck_btn(
@@ -295,13 +334,51 @@ class DuoLogActionView(discord.ui.View):
     @discord.ui.button(
         label="Approve",
         style=discord.ButtonStyle.success,
-        emoji=discord.PartialEmoji(name="Checkmark", id=1363627300339450011),
+        emoji=discord.PartialEmoji.from_str(E_CHECK),
         custom_id="rdc:log:approve",
     )
     async def approve_btn(
         self, interaction: discord.Interaction, button: discord.ui.Button[Any]
     ) -> None:
         await self.cog.handle_log_button_recheck(interaction, force_approve=True)
+
+    @discord.ui.button(
+        label="Refuse",
+        style=discord.ButtonStyle.danger,
+        emoji=discord.PartialEmoji.from_str(E_CROSS),
+        custom_id="rdc:log:refuse",
+    )
+    async def refuse_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self.cog.open_log_refuse_modal(interaction)
+
+
+class DuoAnnounceView(discord.ui.View):
+    """Persistent buttons under the Duo Role Request announcement."""
+
+    def __init__(self, cog: DuoRolesCog) -> None:
+        super().__init__(timeout=None)
+        self.cog = cog
+        self.add_item(
+            discord.ui.Button(
+                label="Request Your Role",
+                style=discord.ButtonStyle.link,
+                emoji=discord.PartialEmoji.from_str(E_VERIFY),
+                url=RDC_REQUEST_CHANNEL_URL,
+            )
+        )
+
+    @discord.ui.button(
+        label="Check My Status",
+        style=discord.ButtonStyle.primary,
+        emoji=discord.PartialEmoji.from_str(E_SEARCH),
+        custom_id="rdc:announce:check_status",
+    )
+    async def check_status_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button[Any]
+    ) -> None:
+        await self.cog.handle_check_my_status(interaction)
 
 
 class DuoRolesCog(commands.Cog):
@@ -351,18 +428,27 @@ class DuoRolesCog(commands.Cog):
                 team_name TEXT NOT NULL,
                 p1_id TEXT NOT NULL,
                 p2_id TEXT NOT NULL,
-                verified INTEGER NOT NULL DEFAULT 0
+                verified INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'pending',
+                refuse_reason TEXT DEFAULT '',
+                reviewed_by INTEGER,
+                updated_at TEXT
             );
             """
         )
         await self.db.commit()
-        try:
-            await self.db.execute(
-                "ALTER TABLE rdc_duo_list_messages ADD COLUMN page_index INTEGER NOT NULL DEFAULT 0"
-            )
-            await self.db.commit()
-        except Exception:
-            pass
+        for alter_sql in (
+            "ALTER TABLE rdc_duo_list_messages ADD COLUMN page_index INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE rdc_role_requests ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'",
+            "ALTER TABLE rdc_role_requests ADD COLUMN refuse_reason TEXT DEFAULT ''",
+            "ALTER TABLE rdc_role_requests ADD COLUMN reviewed_by INTEGER",
+            "ALTER TABLE rdc_role_requests ADD COLUMN updated_at TEXT",
+        ):
+            try:
+                await self.db.execute(alter_sql)
+                await self.db.commit()
+            except Exception:
+                pass
 
     async def cog_unload(self) -> None:
         if self.db is not None:
@@ -1008,6 +1094,7 @@ class DuoRolesCog(commands.Cog):
                 failure_reason=failure_reason,
                 role_status=role_status,
                 nick_status=nick_status,
+                team_row=team_row,
             )
 
         # 5. Ephemeral response to requester (short & using server emojis)
@@ -1022,6 +1109,93 @@ class DuoRolesCog(commands.Cog):
                 ephemeral=True,
             )
 
+    async def _find_id_teams(
+        self, guild_id: int, pubg_id: str, exclude_team_norm: str | None = None
+    ) -> list[str]:
+        """Return all registered team names containing `pubg_id` (optionally excluding current team)."""
+        if self.db is None or not pubg_id:
+            return []
+        async with self.db.execute(
+            """
+            SELECT team_name, team_name_norm, p1_id, p2_id
+            FROM rdc_registered_teams
+            WHERE guild_id = ?
+            """,
+            (guild_id,),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        matches: list[str] = []
+        for r in rows:
+            if exclude_team_norm and str(r["team_name_norm"]) == exclude_team_norm:
+                continue
+            if normalize_id(str(r["p1_id"])) == pubg_id or normalize_id(str(r["p2_id"])) == pubg_id:
+                matches.append(str(r["team_name"]))
+        return matches
+
+    async def _diagnose_submission(
+        self,
+        *,
+        guild_id: int,
+        submitted_team: str,
+        leader_id: int,
+        p1: str,
+        p2: str,
+        team_row: Any,
+        leader_exists: bool,
+    ) -> str:
+        """Build a field-by-field verification breakdown including cross-team ID conflict detection."""
+        norm_name = normalize_team(submitted_team)
+        team_ok = team_row is not None
+        team_line = (
+            f"{E_CHECK} **Team Name:** Found (`{team_row['team_name']}`)"
+            if team_ok
+            else f"{E_CROSS} **Team Name:** Not Found (`{submitted_team}`)"
+        )
+
+        leader_line = (
+            f"{E_CHECK} **Leader:** Valid (<@{leader_id}>)"
+            if leader_exists
+            else f"{E_CROSS} **Leader:** Member Not Found (`{leader_id}`)"
+        )
+        if team_ok and team_row["leader_user_id"] is not None and int(team_row["leader_user_id"]) != leader_id:
+            leader_line = f"{E_CROSS} **Leader:** Already claimed by <@{team_row['leader_user_id']}>"
+
+        expected_ids: set[str] = set()
+        if team_ok:
+            expected_ids = {normalize_id(str(team_row["p1_id"])), normalize_id(str(team_row["p2_id"]))}
+
+        p1_ok = team_ok and p1 in expected_ids
+        p2_ok = team_ok and p2 in expected_ids and (p1 != p2 or len(expected_ids) == 1)
+
+        p1_other = await self._find_id_teams(guild_id, p1, exclude_team_norm=norm_name if team_ok else None)
+        p2_other = await self._find_id_teams(guild_id, p2, exclude_team_norm=norm_name if team_ok else None)
+
+        if p1_ok:
+            p1_line = f"{E_CHECK} **PUBG ID P1:** Matched"
+            if p1_other:
+                p1_line += f" *(Also in: **{', '.join(p1_other)}**)*"
+        else:
+            p1_line = f"{E_CROSS} **PUBG ID P1:** Not Matched"
+            if p1_other:
+                p1_line += f" *(Found in: **{', '.join(p1_other)}**)*"
+
+        if p2_ok:
+            p2_line = f"{E_CHECK} **PUBG ID P2:** Matched"
+            if p2_other:
+                p2_line += f" *(Also in: **{', '.join(p2_other)}**)*"
+        else:
+            p2_line = f"{E_CROSS} **PUBG ID P2:** Not Matched"
+            if p2_other:
+                p2_line += f" *(Found in: **{', '.join(p2_other)}**)*"
+
+        return (
+            "───────────────\n"
+            f"{team_line}\n"
+            f"{leader_line}\n"
+            f"{p1_line}\n"
+            f"{p2_line}"
+        )
+
     def _build_log_embed(
         self,
         *,
@@ -1032,38 +1206,60 @@ class DuoRolesCog(commands.Cog):
         p1: str,
         p2: str,
         verified: bool,
+        diagnostics: str = "",
+        status: str = "",
+        refuse_reason: str = "",
+        reviewed_by: int | None = None,
     ) -> discord.Embed:
-        status_line = (
-            "<:Checkmark:1363627300339450011> Verified"
-            if verified
-            else "<:Crossmark:1363627408804286605> Not Verified"
-        )
+        if status == "refused":
+            status_line = f"{E_CROSS} Refused"
+            color = VIVID_RED
+        elif verified:
+            status_line = f"{E_CHECK} Verified"
+            color = VIVID_GREEN
+        else:
+            status_line = f"{E_CROSS} Not Verified"
+            color = VIVID_RED
+
         embed = discord.Embed(
-            color=VIVID_GREEN if verified else VIVID_RED,
+            color=color,
             timestamp=datetime.now(timezone.utc),
         )
         embed.set_author(name=member_name, icon_url=member_avatar)
         embed.add_field(
-            name="<:PUBGMEsports:1363928965940514987> Team Name",
+            name=f"{E_PUBGM_ESPORTS} Team Name",
             value=f"**{official_team}**\n-# {status_line}",
             inline=True,
         )
         embed.add_field(
-            name="<:Pubgm_mention:1366459209100558456> Leader",
+            name=f"{E_MENTION} Leader",
             value=f"<@{leader_id}>\n-# `{leader_id}`",
             inline=True,
         )
         embed.add_field(name="\u200b", value="\u200b", inline=True)
         embed.add_field(
-            name="<:Battle_Royale:1366930329687953451> PUBG ID P1",
+            name=f"{E_BATTLE_ROYALE} PUBG ID P1",
             value=f"`{p1}`",
             inline=True,
         )
         embed.add_field(
-            name="<:Battle_Royale:1366930329687953451> PUBG ID P2",
+            name=f"{E_BATTLE_ROYALE} PUBG ID P2",
             value=f"`{p2}`",
             inline=True,
         )
+        if diagnostics:
+            embed.add_field(
+                name="Verification Check",
+                value=diagnostics,
+                inline=False,
+            )
+        if status == "refused" and refuse_reason:
+            reviewer_txt = f" by <@{reviewed_by}>" if reviewed_by else ""
+            embed.add_field(
+                name=f"{E_CROSS} Refusal Reason{reviewer_txt}",
+                value=f"> {refuse_reason}",
+                inline=False,
+            )
         embed.set_image(url=LOGS_BANNER)
         embed.set_footer(text="Rass Derb Cup • RASS DERB Logs")
         return embed
@@ -1082,6 +1278,7 @@ class DuoRolesCog(commands.Cog):
         failure_reason: str,
         role_status: str,
         nick_status: str,
+        team_row: Any = None,
     ) -> None:
         channel = guild.get_channel(logs_channel_id)
         if channel is None:
@@ -1093,6 +1290,16 @@ class DuoRolesCog(commands.Cog):
         if not isinstance(channel, discord.TextChannel):
             return
 
+        diagnostics = await self._diagnose_submission(
+            guild_id=guild.id,
+            submitted_team=submitted_team,
+            leader_id=member.id,
+            p1=p1,
+            p2=p2,
+            team_row=team_row,
+            leader_exists=True,
+        )
+        status = "approved" if verified else "pending"
         embed = self._build_log_embed(
             member_name=member.display_name,
             member_avatar=member.display_avatar.url,
@@ -1101,6 +1308,8 @@ class DuoRolesCog(commands.Cog):
             p1=p1,
             p2=p2,
             verified=verified,
+            diagnostics=diagnostics,
+            status=status,
         )
         try:
             log_msg = await channel.send(embed=embed, view=DuoLogActionView(self))
@@ -1108,8 +1317,8 @@ class DuoRolesCog(commands.Cog):
                 await self.db.execute(
                     """
                     INSERT OR REPLACE INTO rdc_role_requests
-                        (log_message_id, guild_id, channel_id, leader_id, team_name, p1_id, p2_id, verified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (log_message_id, guild_id, channel_id, leader_id, team_name, p1_id, p2_id, verified, status, refuse_reason, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', datetime('now'))
                     """,
                     (
                         log_msg.id,
@@ -1120,6 +1329,7 @@ class DuoRolesCog(commands.Cog):
                         p1,
                         p2,
                         1 if verified else 0,
+                        status,
                     ),
                 )
                 await self.db.commit()
@@ -1266,18 +1476,28 @@ class DuoRolesCog(commands.Cog):
                     (guild.id, official_team, normalize_team(official_team), p1, p2, leader_id),
                 )
 
+        status = "approved" if verified else "pending"
         await self.db.execute(
             """
             UPDATE rdc_role_requests
-            SET leader_id = ?, team_name = ?, p1_id = ?, p2_id = ?, verified = ?
+            SET leader_id = ?, team_name = ?, p1_id = ?, p2_id = ?, verified = ?, status = ?, refuse_reason = '', reviewed_by = ?, updated_at = datetime('now')
             WHERE log_message_id = ?
             """,
-            (leader_id, official_team, p1, p2, 1 if verified else 0, log_message_id),
+            (leader_id, official_team, p1, p2, 1 if verified else 0, status, interaction.user.id, log_message_id),
         )
         await self.db.commit()
         if verified:
             await self.refresh_all_duo_lists(guild.id)
 
+        diagnostics = await self._diagnose_submission(
+            guild_id=guild.id,
+            submitted_team=team_name,
+            leader_id=leader_id,
+            p1=p1,
+            p2=p2,
+            team_row=team_row,
+            leader_exists=(target_member is not None),
+        )
         member_name = target_member.display_name if target_member else f"User {leader_id}"
         member_avatar = target_member.display_avatar.url if target_member else None
         updated_embed = self._build_log_embed(
@@ -1288,6 +1508,8 @@ class DuoRolesCog(commands.Cog):
             p1=p1,
             p2=p2,
             verified=verified,
+            diagnostics=diagnostics,
+            status=status,
         )
         if interaction.message is not None:
             try:
@@ -1305,6 +1527,272 @@ class DuoRolesCog(commands.Cog):
                 f"<:Crossmark:1363627408804286605> **Still Not Verified:** {reason}",
                 ephemeral=True,
             )
+
+    async def open_log_refuse_modal(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        if not is_rdc_staff(interaction.user):
+            await interaction.response.send_message(
+                f"{E_CROSS} Staff only (`1570834520746360852`).",
+                ephemeral=True,
+            )
+            return
+        if self.db is None or interaction.message is None:
+            return
+        await interaction.response.send_modal(RdcRefuseModal(self, interaction.message.id))
+
+    async def handle_log_refuse(
+        self,
+        *,
+        interaction: discord.Interaction,
+        log_message_id: int,
+        reason: str,
+    ) -> None:
+        assert self.db is not None and interaction.guild is not None
+        guild = interaction.guild
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        async with self.db.execute(
+            "SELECT * FROM rdc_role_requests WHERE log_message_id = ?",
+            (log_message_id,),
+        ) as cursor:
+            req = await cursor.fetchone()
+
+        if req is None:
+            await interaction.followup.send(
+                f"{E_CROSS} Request record not found for this log.",
+                ephemeral=True,
+            )
+            return
+
+        leader_id = int(req["leader_id"])
+        team_name = str(req["team_name"])
+        p1 = str(req["p1_id"])
+        p2 = str(req["p2_id"])
+
+        await self.db.execute(
+            """
+            UPDATE rdc_role_requests
+            SET verified = 0, status = 'refused', refuse_reason = ?, reviewed_by = ?, updated_at = datetime('now')
+            WHERE log_message_id = ?
+            """,
+            (reason, interaction.user.id, log_message_id),
+        )
+        await self.db.commit()
+
+        norm_name = normalize_team(team_name)
+        async with self.db.execute(
+            "SELECT * FROM rdc_registered_teams WHERE guild_id = ? AND team_name_norm = ?",
+            (guild.id, norm_name),
+        ) as cursor:
+            team_row = await cursor.fetchone()
+
+        target_member = guild.get_member(leader_id)
+        if target_member is None:
+            try:
+                target_member = await guild.fetch_member(leader_id)
+            except discord.HTTPException:
+                target_member = None
+
+        diagnostics = await self._diagnose_submission(
+            guild_id=guild.id,
+            submitted_team=team_name,
+            leader_id=leader_id,
+            p1=p1,
+            p2=p2,
+            team_row=team_row,
+            leader_exists=(target_member is not None),
+        )
+        member_name = target_member.display_name if target_member else f"User {leader_id}"
+        member_avatar = target_member.display_avatar.url if target_member else None
+        updated_embed = self._build_log_embed(
+            member_name=member_name,
+            member_avatar=member_avatar,
+            leader_id=leader_id,
+            official_team=team_name,
+            p1=p1,
+            p2=p2,
+            verified=False,
+            diagnostics=diagnostics,
+            status="refused",
+            refuse_reason=reason,
+            reviewed_by=interaction.user.id,
+        )
+        if interaction.message is not None:
+            try:
+                await interaction.message.edit(embed=updated_embed, view=DuoLogActionView(self))
+            except discord.HTTPException:
+                pass
+
+        dm_sent = False
+        if target_member is not None:
+            try:
+                dm_embed = discord.Embed(
+                    title=f"{E_CROSS} Duo Role Request Refused — {team_name}",
+                    description=(
+                        f"Your Duo Role request in **{guild.name}** was refused.\n\n"
+                        f"**Why:** {reason}\n\n"
+                        f"Fix your details and submit again in <#{1578818582295613510}>."
+                    ),
+                    color=VIVID_RED,
+                )
+                await target_member.send(embed=dm_embed)
+                dm_sent = True
+            except discord.HTTPException:
+                dm_sent = False
+
+        dm_note = " (DM sent)" if dm_sent else " (DM closed — visible in Check My Status)"
+        await interaction.followup.send(
+            f"{E_CROSS} **Refused** request for <@{leader_id}> (**{team_name}**){dm_note}.",
+            ephemeral=True,
+        )
+
+    async def handle_check_my_status(self, interaction: discord.Interaction) -> None:
+        """Ephemeral status check for players clicking 'Check My Status' on the announcement."""
+        if interaction.guild is None or self.db is None:
+            await interaction.response.send_message(
+                f"{E_CROSS} Use this inside the server.",
+                ephemeral=True,
+            )
+            return
+
+        guild_id = interaction.guild.id
+        user_id = interaction.user.id
+
+        # 1. Check if already claimed in registered teams
+        async with self.db.execute(
+            "SELECT team_name, p1_id, p2_id FROM rdc_registered_teams WHERE guild_id = ? AND leader_user_id = ?",
+            (guild_id, user_id),
+        ) as cursor:
+            claimed = await cursor.fetchone()
+
+        if claimed is not None:
+            embed = discord.Embed(
+                title=f"{E_CHECK} Validated — {claimed['team_name']}",
+                description=(
+                    f"Your Duo is **validated** and your Participant Role is active!\n"
+                    f"• **P1 ID:** `{claimed['p1_id']}`\n"
+                    f"• **P2 ID:** `{claimed['p2_id']}`"
+                ),
+                color=VIVID_GREEN,
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        # 2. Check latest submission in rdc_role_requests
+        async with self.db.execute(
+            """
+            SELECT team_name, p1_id, p2_id, verified, status, refuse_reason
+            FROM rdc_role_requests
+            WHERE guild_id = ? AND leader_id = ?
+            ORDER BY log_message_id DESC
+            LIMIT 1
+            """,
+            (guild_id, user_id),
+        ) as cursor:
+            req = await cursor.fetchone()
+
+        if req is None:
+            embed = discord.Embed(
+                title=f"{E_MENTION} Not Requested Yet",
+                description=(
+                    "You haven't submitted a Duo Role Request yet.\n"
+                    f"Click **Request Your Role** or go to <#{1578818582295613510}> to claim your team!"
+                ),
+                color=BRAND_COLOR,
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        req_status = str(req["status"] or ("approved" if req["verified"] else "pending"))
+        if req_status == "approved" or req["verified"]:
+            embed = discord.Embed(
+                title=f"{E_CHECK} Validated — {req['team_name']}",
+                description="Your Duo Role Request has been **validated** by staff!",
+                color=VIVID_GREEN,
+            )
+        elif req_status == "refused":
+            why = str(req["refuse_reason"] or "Incorrect or incomplete team details.")
+            embed = discord.Embed(
+                title=f"{E_CROSS} Refused — {req['team_name']}",
+                description=(
+                    f"Your request was **refused** by staff.\n\n"
+                    f"**Why:** {why}\n\n"
+                    f"Please fix your info and submit again in <#{1578818582295613510}>."
+                ),
+                color=VIVID_RED,
+            )
+        else:
+            embed = discord.Embed(
+                title=f"{E_LOADING} Check Soon — {req['team_name']}",
+                description=(
+                    "Your Duo Role Request is currently **pending staff review**.\n"
+                    "Check back soon using this button!"
+                ),
+                color=BRAND_COLOR,
+            )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(
+        name="duo-announce",
+        description="Post the Duo Role Request teaser announcement with Check My Status button.",
+    )
+    @app_commands.describe(
+        channel="Target channel (defaults to current channel, e.g. #flash｜management for testing).",
+        mention_role="Optional role to ping (e.g. @Morocco). Leave empty for test posts.",
+    )
+    async def duo_announce(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel | None = None,
+        mention_role: discord.Role | None = None,
+    ) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Use this inside a server.", ephemeral=True)
+            return
+        if not is_rdc_staff(interaction.user):
+            await interaction.response.send_message(
+                f"{E_CROSS} Only RDC Staff (`1570834520746360852`) can use this command.",
+                ephemeral=True,
+            )
+            return
+        if not await ensure_premium(interaction, "Duo Verification Suite"):
+            return
+
+        target = channel or interaction.channel
+        if not isinstance(target, discord.TextChannel):
+            await interaction.response.send_message("Choose a valid text channel.", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        embed = discord.Embed(
+            title=f"{E_PUBGM_ESPORTS} DUO ROLE REQUEST — RASS DERB CUP 🇲🇦",
+            description=(
+                f"{E_TROPHY} **تم تأكيد لائحة الفرق المسجلة في PUBG MOBILE FLASH: Rass Derb Cup!**\n\n"
+                f"{E_VERIFY} إذا كنتِ مسجّل مع شريكك، توجه دابا لـ <#{1578818582295613510}> أو ضغط على **Request Your Role** لتأكيد فريقك وأخذ رول المشاركين.\n"
+                f"{E_SEARCH} تقدر تراقب حالة الطلب ديالك مباشرة عبر زر **Check My Status** أسفله (Validated / Check Soon / Refused)."
+            ),
+            color=BRAND_COLOR,
+        )
+        embed.set_thumbnail(url=TARBOUCH_THUMBNAIL)
+        embed.set_footer(text="PUBG MOBILE FLASH — Rass Derb Cup • Esports PUBG MOBILE MEA")
+
+        content = f"||{mention_role.mention}||" if mention_role else None
+        view = DuoAnnounceView(self)
+
+        if TEASER_BLUR_PATH.exists():
+            file = discord.File(TEASER_BLUR_PATH, filename="duo_teaser_blur.jpg")
+            embed.set_image(url="attachment://duo_teaser_blur.jpg")
+            msg = await target.send(content=content, embed=embed, file=file, view=view)
+        else:
+            embed.set_image(url=MAIN_BANNER)
+            msg = await target.send(content=content, embed=embed, view=view)
+
+        await interaction.followup.send(
+            f"{E_CHECK} Posted Duo Role Request announcement in {target.mention} (`{msg.id}`).",
+            ephemeral=True,
+        )
 
     async def _list_teams(self, guild_id: int) -> list[dict[str, Any]]:
         assert self.db is not None
@@ -1361,4 +1849,5 @@ async def setup(bot: RassDerbBot) -> None:
     cog = DuoRolesCog(bot)
     bot.add_view(DuoRequestButtonView(cog))
     bot.add_view(DuoLogActionView(cog))
+    bot.add_view(DuoAnnounceView(cog))
     await bot.add_cog(cog)
