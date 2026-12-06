@@ -27,26 +27,27 @@ SUPPORT_CHAT_CHANNEL_ID = 1573156187313279057
 OPEN_TICKETS_CHANNEL_ID = 1572221063599890572
 QA_LOGS_CHANNEL_ID = 1572954164353568959
 
-# Dec 13, 2026 23:59 UTC+1 (Morocco)
-DEFAULT_CLOSE_TIMESTAMP = 1797202740
+# Dec 6, 2026 23:59 UTC+1 (Morocco)
+DEFAULT_CLOSE_TIMESTAMP = 1796597940
 BRAND_COLOR = 44799  # #00AEFF
 
 TARBOUCH_THUMBNAIL = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315153351844100/tarbouch-CX9vNw5B.png?ex=6b13acd8&is=6b125b58&hm=5a7837b05a078a6c1cea503daf7a928235597886d0d1085f58021d3bf3669139&"
-MAIN_BANNER = "https://media.discordapp.net/attachments/1570837395190976583/1578973997595627560/image.png?ex=6b1625a0&is=6b14d420&hm=7bd47e5f3617dc3d5c4119b7c33bf326514953e7e35eb653cd7ef1f268a49e6f&format=webp&quality=lossless"
+MAIN_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417416254722139/image.png?ex=6b136356&is=6b1211d6&hm=04cbf9e937a7b23eff3fc3dc899380865411eee93e9a274bc40b1641d349ba13&"
 PRIZE_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572417914269605918/image.png?ex=6b1363cc&is=6b12124c&hm=cb21541e94a86a8ba8c7efb4ff7576d5654ab97474e3c22892f9a1e3e4888c4a&"
 RULES_BANNER = "https://cdn.discordapp.com/attachments/1570837395190976583/1572315798381404303/image.png?ex=6b13ad72&is=6b125bf2&hm=1bc36891293b7c2a5e5e45aeada14493f35551609a227b6d4cba47851249cb6a&"
 
 
 def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> discord.Embed:
-    """Build the main tournament extension reminder embed matching #flash｜announcement."""
+    """Build the main tournament closing reminder embed matching #flash｜announcement."""
     embed = discord.Embed(
-        title="<:PUBGMEsports:1363928965940514987> REGISTRATION EXTENDED — 13 DECEMBER! 🇲🇦",
+        title="<:PUBGMEsports:1363928965940514987> FINAL CALL — REGISTRATION CLOSES SOON! 🇲🇦",
         description=(
-            "🪂 **تم مد فترة التسجيل في PUBG MOBILE FLASH: Rass Derb Cup إلى غاية 13 ديسمبر!**\n\n"
-            "استغل الفرصة وشارك مع صحابك في أكبر بطولة ديال **DUOS** في المغرب 🇲🇦 على جوائز تصل إلى **30,000 درهم** 💰\n\n"
+            "<:Battle_Royale:1366930329687953451> **تذكير مهم لجميع لاعبي المغرب (`@Morocco`)!**\n"
+            "⚠️ **ما بقى والو ويتسد التسجيل!** التسجيل في بطولة **PUBG MOBILE FLASH: Rass Derb Cup** غادي يتقفل قريباً جداً!\n\n"
             f"⏳ **إغلاق التسجيل:** <t:{close_timestamp}:R>\n"
-            f"📅 **الموعد الجديد:** <t:{close_timestamp}:F>\n\n"
-            "📝 **سجّل الآن عبر الرابط:** [pubgm.lgame.gg](https://pubgm.lgame.gg/)"
+            f"📅 **الموعد الدقيق:** <t:{close_timestamp}:F>\n\n"
+            "<:Checkmark:1363627300339450011> **سجّل فريقك (Duo) دابا قبل ما يفوت الأوان:**\n"
+            "🔗 **رابط التسجيل:** [pubgm.lgame.gg](https://pubgm.lgame.gg/)"
         ),
         color=BRAND_COLOR,
     )
@@ -54,8 +55,8 @@ def build_reminder_embed(close_timestamp: int = DEFAULT_CLOSE_TIMESTAMP) -> disc
     embed.add_field(
         name="<:Events:1363933627485786353> المراحل القادمة",
         value=(
-            "• **Registration:** Open until 13 Dec\n"
-            "• **Qualifiers & Play-ins:** Online (Schedule TBA)\n"
+            "• **Qualifiers:** 7 – 10 Dec (Online)\n"
+            "• **Play-ins:** 12 – 13 Dec (Broadcast + Wheel)\n"
             "• **Grand Final:** (Offline Live)"
         ),
         inline=True,
