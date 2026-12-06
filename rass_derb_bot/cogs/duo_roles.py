@@ -1772,8 +1772,8 @@ class DuoRolesCog(commands.Cog):
             title=f"{E_PUBGM_ESPORTS} DUO ROLE REQUEST — RASS DERB CUP 🇲🇦",
             description=(
                 f"{E_TROPHY} **تم تأكيد لائحة الفرق المسجلة في PUBG MOBILE FLASH: Rass Derb Cup!**\n\n"
-                f"{E_RED_VERIFY} إذا كنتِ مسجّل مع شريكك، توجه دابا لـ <#{1578818582295613510}> أو ضغط على **Request Your Role** لتأكيد فريقك وأخذ رول المشاركين.\n"
-                f"{E_MARU_LOADER} تقدر تراقب حالة الطلب ديالك مباشرة عبر زر **Check My Status** أسفله (Validated / Check Soon / Refused)."
+                f"{E_CHECK} إذا كنتِ مسجّل مع شريكك، توجه دابا لـ <#{1578818582295613510}> أو ضغط على **Request Your Role** لتأكيد فريقك وأخذ رول المشاركين.\n"
+                f"{E_LOADING} تقدر تراقب حالة الطلب ديالك مباشرة عبر زر **Check My Status** أسفله (Validated / Check Soon / Refused)."
             ),
             color=VIVID_RED,
         )
